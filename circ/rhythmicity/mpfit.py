@@ -1228,13 +1228,13 @@ class mpfit:
                             numpy.put(
                                 wa1,
                                 whlpeg,
-                                numpy.clip(numpy.take(wa1, whlpeg), 0.0, max(wa1)),
+                                numpy.maximum(numpy.take(wa1, whlpeg), 0.0),
                             )
                         if nupeg > 0:
                             numpy.put(
                                 wa1,
                                 whupeg,
-                                numpy.clip(numpy.take(wa1, whupeg), min(wa1), 0.0),
+                                numpy.minimum(numpy.take(wa1, whupeg), 0.0),
                             )
 
                         dwa1 = abs(wa1) > machep
@@ -1293,7 +1293,7 @@ class mpfit:
                 catch_msg = "calling " + str(fcn)
                 [self.status, wa4] = self.call(fcn, self.params, functkw)
                 if self.status < 0:
-                    self.errmsg = 'WARNING: premature termination by "' + fcn + '"'
+                    self.errmsg = 'WARNING: premature termination by "' + str(fcn) + '"'
                     return
                 fnorm1 = self.enorm(wa4)
 
@@ -1680,6 +1680,7 @@ class mpfit:
             xp[ifree[j]] = xp[ifree[j]] + h[j]
             [status, fp] = self.call(fcn, xp, functkw)
             if status < 0:
+                self.status = status  # propagate the user's abort code
                 return None
 
             if abs(dside[j]) <= 1:
@@ -1694,6 +1695,7 @@ class mpfit:
                 mperr = 0
                 [status, fm] = self.call(fcn, xp, functkw)
                 if status < 0:
+                    self.status = status  # propagate the user's abort code
                     return None
 
                 ## Note optimization fjac(0:*,j)
@@ -1869,7 +1871,7 @@ class mpfit:
             ajnorm = self.enorm(ajj)
             if ajnorm == 0:
                 break
-            if a[j, j] < 0:
+            if a[j, lj] < 0:  # pivoted column, as in MINPACK qrfac
                 ajnorm = -ajnorm
 
             ajj = ajj / ajnorm
