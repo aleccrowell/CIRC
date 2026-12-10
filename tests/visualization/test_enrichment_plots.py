@@ -54,3 +54,26 @@ def test_dotplot_accepts_single_ora_table(enrichment_results):
     )
     ax = enrichment_dotplot(single)
     assert [t.get_text() for t in ax.get_xticklabels()] == ["study"]
+
+
+def test_network_plot_colours_by_label_and_handles_components():
+    from circ.visualization import enrichment_network
+
+    edges = pd.DataFrame(
+        {"gene1": ["A", "A", "B", "X"], "gene2": ["B", "C", "C", "Y"],
+         "score": [900, 700, 500, 400]}
+    )
+    labels = pd.Series({"A": "rhythmic", "B": "rhythmic", "X": "constitutive"})
+    ax = enrichment_network(edges, labels=labels)
+    texts = sorted(t.get_text().strip() for t in ax.texts)
+    assert texts == ["A", "B", "C", "X", "Y"]
+    assert {t.get_text() for t in ax.get_legend().get_texts()} == {
+        "rhythmic", "constitutive"
+    }
+
+
+def test_network_plot_empty():
+    from circ.visualization import enrichment_network
+
+    ax = enrichment_network(pd.DataFrame(columns=["gene1", "gene2", "score"]))
+    assert any("No interactions" in t.get_text() for t in ax.texts)

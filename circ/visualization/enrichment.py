@@ -171,3 +171,155 @@ def enrichment_heatmap(
     ax.set_ylabel("")
     ax.set_title(title)
     return ax
+
+
+def _fr_layout(n, e, rng, iterations=300):
+    """Fruchterman–Reingold for one connected component, scaled to unit radius."""
+    if n == 1:
+        return np.zeros((1, 2))
+    pos = rng.uniform(-1, 1, (n, 2))
+    k = 2.0 / np.sqrt(n)  # ideal edge length in a 2 x 2 box
+    t = 0.2
+    for _ in range(iterations):
+        delta = pos[:, None, :] - pos[None, :, :]
+        dist = np.linalg.norm(delta, axis=-1) + 1e-9
+        disp = ((k * k / dist**2)[:, :, None] * delta).sum(axis=1)  # repulsion
+        d = pos[e[:, 0]] - pos[e[:, 1]]
+        dl = np.linalg.norm(d, axis=1, keepdims=True) + 1e-9
+        f = d * dl / k  # attraction
+        np.add.at(disp, e[:, 0], -f)
+        np.add.at(disp, e[:, 1], f)
+        length = np.linalg.norm(disp, axis=1, keepdims=True) + 1e-9
+        pos += disp / length * np.minimum(length, t)
+        t = max(t * 0.985, 0.005)
+    pos -= pos.mean(axis=0)
+    return pos / (np.linalg.norm(pos, axis=1).max() + 1e-9)
+
+
+def _spring_layout(nodes, edges, seed=0):
+    """Lay out each connected component separately and pack them.
+
+    The largest component fills a unit circle at the origin; smaller ones
+    are stacked to its right, sized by node count.  numpy only; fine up to
+    a few hundred nodes.
+    """
+    rng = np.random.default_rng(seed)
+    idx = {g: i for i, g in enumerate(nodes)}
+    parent = list(range(len(nodes)))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for a, b in edges:
+        parent[find(idx[a])] = find(idx[b])
+    comps: dict[int, list[int]] = {}
+    for i in range(len(nodes)):
+        comps.setdefault(find(i), []).append(i)
+    order = sorted(comps.values(), key=len, reverse=True)
+    pos = np.zeros((len(nodes), 2))
+    biggest = len(order[0])
+    y = 1.0
+    for ci, members in enumerate(order):
+        local = {m: j for j, m in enumerate(members)}
+        e = np.array(
+            [(local[idx[a]], local[idx[b]]) for a, b in edges if idx[a] in local],
+            dtype=int,
+        ).reshape(-1, 2)
+        p = _fr_layout(len(members), e, rng)
+        if ci == 0:
+            pos[members] = p
+            continue
+        r = max(0.12, 0.9 * np.sqrt(len(members) / biggest))
+        y -= r
+        pos[members] = p * r + np.array([1.35 + r, y])
+        y -= r + 0.1
+    return pos
+
+
+def enrichment_network(
+    edges,
+    labels=None,
+    ax=None,
+    seed=0,
+    title="Interaction network",
+):
+    """Draw an interaction network, e.g. from ``StringData.network()``.
+
+    Parameters
+    ----------
+    edges : pd.DataFrame
+        Columns ``gene1``, ``gene2``, ``score`` (0–1000).  Edge width and
+        darkness scale with the score.
+    labels : pd.Series, optional
+        Gene → CIRC label (e.g. ``result["label"]``); nodes are coloured with
+        ``LABEL_COLORS``.  Genes absent from *labels* are grey.
+    ax : matplotlib.axes.Axes, optional
+    seed : int
+        Seed for the layout.
+    title : str, optional
+
+    Returns
+    -------
+    matplotlib.axes.Axes
+    """
+    from circ.visualization.classify import LABEL_COLORS
+
+    ax = _ax(ax)
+    nodes = list(pd.unique(pd.concat([edges["gene1"], edges["gene2"]])))
+    if not nodes:
+        ax.text(
+            0.5,
+            0.5,
+            "No interactions",
+            ha="center",
+            va="center",
+            transform=ax.transAxes,
+        )
+        ax.set_axis_off()
+        ax.set_title(title)
+        return ax
+    pairs = list(zip(edges["gene1"], edges["gene2"]))
+    pos = _spring_layout(nodes, pairs, seed=seed)
+    idx = {g: i for i, g in enumerate(nodes)}
+    for (a, b), s in zip(pairs, edges["score"]):
+        w = float(s) / 1000.0
+        ax.plot(
+            *zip(pos[idx[a]], pos[idx[b]]),
+            color="#555555",
+            lw=0.5 + 2.0 * w,
+            alpha=0.25 + 0.6 * w,
+            zorder=1,
+        )
+    colors = [
+        LABEL_COLORS.get(labels.get(g), "#BBBBBB") if labels is not None else "#7BA7D4"
+        for g in nodes
+    ]
+    ax.scatter(
+        pos[:, 0],
+        pos[:, 1],
+        s=180,
+        c=colors,
+        edgecolor="#333333",
+        linewidth=0.6,
+        zorder=2,
+    )
+    for g, (x, y) in zip(nodes, pos):
+        ax.text(x, y, f" {g}", fontsize=8, va="center", zorder=3)
+    if labels is not None:
+        present = [l for l in _LABEL_ORDER if l in {labels.get(g) for g in nodes}]
+        for l in present:
+            ax.scatter([], [], c=LABEL_COLORS[l], s=60, edgecolor="#333333", label=l)
+        if present:
+            ax.legend(
+                frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(1.0, 1.0)
+            )
+    pad = 0.25
+    ax.set_xlim(pos[:, 0].min() - pad, pos[:, 0].max() + 0.6)
+    ax.set_ylim(pos[:, 1].min() - pad, pos[:, 1].max() + pad)
+    ax.set_aspect("equal")
+    ax.set_axis_off()
+    ax.set_title(title)
+    return ax

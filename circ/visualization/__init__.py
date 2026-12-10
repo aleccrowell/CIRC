@@ -38,6 +38,7 @@ Enrichment plots
 .. autosummary::
    enrichment_dotplot
    enrichment_heatmap
+   enrichment_network
 
 The ``LABEL_COLORS`` dict maps each expression label to a consistent hex
 color and can be imported for use in custom plots.
@@ -81,6 +82,7 @@ from circ.visualization.benchmarks import (
 from circ.visualization.enrichment import (
     enrichment_dotplot,
     enrichment_heatmap,
+    enrichment_network,
 )
 
 __all__ = [
@@ -118,4 +120,5 @@ __all__ = [
     # enrichment
     "enrichment_dotplot",
     "enrichment_heatmap",
+    "enrichment_network",
 ]
