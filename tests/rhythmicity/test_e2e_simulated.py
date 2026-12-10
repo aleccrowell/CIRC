@@ -325,3 +325,19 @@ def test_premade_pickle_round_trip(tmp_path):
     args2.pickle = pkl
     out2, _, _ = BooteJTK.main(args2)
     assert len(pd.read_table(out2)) == 5
+
+
+def test_seed_makes_bootjtk_reproducible_and_leaves_global_rng(tmp_path):
+    # #113: seeded runs reproduce exactly and don't touch np.random's state.
+    data_path = str(tmp_path / "null_data.txt")
+    write_null_data(data_path, n_genes=6)
+    outs = []
+    for k in range(2):
+        a = _bootejtk_args(data_path, size=10)
+        a.seed = 7
+        a.output = str(tmp_path / f"out{k}.txt")
+        state = np.random.get_state()[1].copy()
+        fn_out, _, _ = BooteJTK.main(a)
+        assert np.array_equal(np.random.get_state()[1], state)
+        outs.append(pd.read_table(fn_out).sort_values("ID").reset_index(drop=True))
+    pd.testing.assert_frame_equal(outs[0], outs[1])

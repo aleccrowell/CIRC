@@ -27,6 +27,7 @@ from scipy.special import polygamma
 
 import multiprocessing
 import pickle
+import zlib
 
 # from operator import itemgetter
 import argparse
@@ -59,8 +60,18 @@ def _init_worker(triples, dref, new_header, ref_ranks):
     )
 
 
+def _gene_rng(seed, gene_id):
+    """Per-gene Generator: reproducible for a given seed regardless of worker
+    count or gene order; fresh entropy when seed is None."""
+    if seed is None:
+        return np.random.default_rng()
+    return np.random.default_rng([int(seed), zlib.crc32(str(gene_id).encode())])
+
+
 def _process_gene(args):
-    geneID, d_data_item, serie_item, precomputed_dorder, size, fn, waveform = args
+    geneID, d_data_item, serie_item, precomputed_dorder, size, fn, waveform = args[:7]
+    seed = args[7] if len(args) > 7 else None
+    rng = _gene_rng(seed, geneID)
     if fn == "DEFAULT" or serie_item is None:
         mmax = mmin = MAX_AMP = sIQR_FC = smean = sstd = sFC = np.nan
     else:
@@ -75,14 +86,14 @@ def _process_gene(args):
         gene_order_probs = precomputed_dorder
         gene_boots = None
     else:
-        d_op, d_b = get_order_prob({geneID: d_data_item}, size)
+        d_op, d_b = get_order_prob({geneID: d_data_item}, size, rng=rng)
         if geneID not in d_op:
             return None
         dorder = d_op[geneID]
         gene_order_probs = d_op[geneID]
         gene_boots = d_b[geneID]
     out1, out2, d_taugene, d_pergene, d_phgene, d_nagene = gsp_get_stat_probs(
-        dorder, _g_new_header, _g_triples, _g_dref, _g_ref_ranks, size
+        dorder, _g_new_header, _g_triples, _g_dref, _g_ref_ranks, size, rng=rng
     )
     out_line = [str(l) for l in [geneID, waveform] + out1 + s_stats + out2]
     return geneID, out_line, d_taugene, d_phgene, gene_order_probs, gene_boots
@@ -237,6 +248,7 @@ def main(args):
             size,
             fn,
             waveform,
+            getattr(args, "seed", None),
         )
         for geneID in gene_ids
     ]
@@ -716,25 +728,27 @@ def eBayes(d_data, D_null={}):
     return d_data
 
 
-def get_order_prob(d_data, size):
+def get_order_prob(d_data, size, rng=None):
     ### WE WANT TO CHANGE HOW REPS GET INCORPORATED...
     d_order_prob = {}
     d_boots = {}
     for key in d_data:
         res = d_data[key]
         # print 'res is', res
-        d_order_prob[key], d_boots[key] = dict_of_orders(res[0], res[1], res[2], size)
+        d_order_prob[key], d_boots[key] = dict_of_orders(
+            res[0], res[1], res[2], size, rng=rng
+        )
         # d_order_prob[key],d_boots[key]=dict_of_orders(list(res[0])*reps,list(res[1])*reps,list(res[2])*reps,size)
     return d_order_prob, d_boots
 
 
-def dict_of_orders(M, SDS, NS, size):
+def dict_of_orders(M, SDS, NS, size, rng=None):
     """
     This produces a dictionary of probabilities
     for the different orders given the data
     """
     index = range(len(M))
-    dorder, s2 = dict_order_probs(M, SDS, NS, size)
+    dorder, s2 = dict_order_probs(M, SDS, NS, size, rng=rng)
     d = {}
     for idx in dorder:
         d[idx] = dorder[idx]
@@ -744,7 +758,7 @@ def dict_of_orders(M, SDS, NS, size):
     return d, s2
 
 
-def dict_order_probs(ms, sds, ns, size=100):
+def dict_order_probs(ms, sds, ns, size=100, rng=None):
     sds = [sd if is_number(sd) else np.nanmean(sds) for sd in sds]
     ms_arr = np.array(ms, dtype=float)
     sds_arr = np.array(sds, dtype=float)
@@ -759,7 +773,8 @@ def dict_order_probs(ms, sds, ns, size=100):
     if bad_sd.any():
         ok = sds_arr[~bad_sd]
         sds_arr[bad_sd] = np.mean(ok) if ok.size else 1.0
-    s3 = np.random.normal(ms_arr, sds_arr, size=(size, len(ms_arr)))
+    rng = np.random.default_rng() if rng is None else rng
+    s3 = rng.normal(ms_arr, sds_arr, size=(size, len(ms_arr)))
     d = {}
     for r in rankdata(s3, axis=1):
         key = tuple(map(int, r))
@@ -913,6 +928,16 @@ def __create_parser__():
         action="store",
         default=50,
         help="Number of bootstrap resamples per gene.",
+    )
+
+    analysis.add_argument(
+        "--seed",
+        dest="seed",
+        type=int,
+        metavar="N",
+        default=None,
+        help="Seed for bootstrap draws and tie-breaks (reproducible runs). "
+        "Default: fresh randomness each run.",
     )
 
     analysis.add_argument(

@@ -93,6 +93,13 @@ def _null_cache_key(
     return hashlib.sha256(payload.encode()).hexdigest()[:20]
 
 
+def _seeded_rng(seed, stream):
+    """Independent Generator per pipeline stage; fresh entropy if seed is None."""
+    if seed is None:
+        return np.random.default_rng()
+    return np.random.default_rng([int(seed), int(stream)])
+
+
 def _cached_null_path(key):
     # Filename must contain 'boot' so CalcP reads the TauMean column correctly.
     return _NULL_CACHE_DIR / f"null_boot_{key}.txt"
@@ -214,7 +221,12 @@ def main(args):
 
         df_clean, _ = prepare_timeseries(fn, period_val)
         preprocessor = run_vooma_vash if args.vash else run_vooma_ebayes
-        long_df = preprocessor(df_clean, period_val, rnaseq=args.rnaseq)
+        long_df = preprocessor(
+            df_clean,
+            period_val,
+            rnaseq=args.rnaseq,
+            rng=_seeded_rng(getattr(args, "seed", None), 0),
+        )
         write_limma_outputs(long_df, pref, suffix)
     else:
         print("Using neither Limma nor Vash")
@@ -250,11 +262,12 @@ def main(args):
         fn_null = fn.replace(".txt", "_NULL1000.txt")
 
         sims = 1000
+        null_rng = _seeded_rng(getattr(args, "seed", None), 1)
         with open(fn_null, "w") as g:
             g.write("\t".join(["#"] + header) + "\n")
             for i in range(sims):
                 line = ["wnoise_" + str(i)] + [
-                    str(v) for v in np.random.normal(0, 1, len(header))
+                    str(v) for v in null_rng.normal(0, 1, len(header))
                 ]
                 g.write("\t".join(line) + "\n")
 
@@ -286,7 +299,12 @@ def main(args):
 
             df_null_clean, _ = prepare_timeseries(fn_null, period_val)
             preprocessor = run_vooma_vash if args.vash else run_vooma_ebayes
-            long_null = preprocessor(df_null_clean, period_val, rnaseq=args.rnaseq)
+            long_null = preprocessor(
+                df_null_clean,
+                period_val,
+                rnaseq=args.rnaseq,
+                rng=_seeded_rng(getattr(args, "seed", None), 2),
+            )
             write_limma_outputs(long_null, pref_null, suffix_null)
         else:
             pass
@@ -439,6 +457,16 @@ def __create_parser__():
         action="store",
         default=50,
         help="Number of bootstrap resamples per gene.",
+    )
+
+    analysis.add_argument(
+        "--seed",
+        dest="seed",
+        type=int,
+        metavar="N",
+        default=None,
+        help="Seed for NA imputation, the null simulation and bootstrap draws "
+        "(reproducible runs). Default: fresh randomness each run.",
     )
 
     analysis.add_argument(

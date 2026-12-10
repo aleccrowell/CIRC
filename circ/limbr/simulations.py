@@ -21,7 +21,12 @@ class analyze:
         self.i = 0
 
     def run_bootjtk(
-        self, filename: str, tag: str, size: int = 50, workers: int = 1
+        self,
+        filename: str,
+        tag: str,
+        size: int = 50,
+        workers: int = 1,
+        seed: int | None = None,
     ) -> None:
         """
         Run bootjtk significance testing on a LIMBR-processed (or baseline) file.
@@ -36,6 +41,9 @@ class analyze:
             Number of bootstrap resamples per gene (default 50).
         workers : int
             Parallel worker processes for BooteJTK (default 1).
+        seed : int or None
+            Seed for the white-noise null and BooteJTK draws (default: fresh
+            randomness).
         """
         from circ.rhythmicity import BooteJTK, CalcP
         import circ.rhythmicity as _rhythmicity_pkg
@@ -73,6 +81,7 @@ class analyze:
                 phase=os.path.join(ref_dir, "phases_00-22_by2.txt"),
                 period=os.path.join(ref_dir, "period24.txt"),
                 harding=False,
+                seed=seed,
                 normal=False,
             )
 
@@ -81,7 +90,7 @@ class analyze:
             df.to_csv(data_path, sep="\t")
 
             null_df = pd.DataFrame(
-                np.random.normal(0, 1, df.shape),
+                np.random.default_rng(seed).normal(0, 1, df.shape),
                 index=df.index,
                 columns=df.columns,
             )
