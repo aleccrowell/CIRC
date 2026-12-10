@@ -911,7 +911,7 @@ class mpfit:
                 return
 
         ## Make sure parameters are numpy arrays of type numpy.float
-        xall = numpy.asarray(xall, float)
+        xall = numpy.array(xall, float)  # copy: never mutate the caller's p0
 
         npar = len(xall)
         self.fnorm = -1.0
@@ -964,8 +964,8 @@ class mpfit:
         x = numpy.take(self.params, ifree)  ## x is the set of free parameters
 
         ## LIMITED parameters ?
-        limited = self.parinfo(parinfo, "limited", default=[0, 0])
-        limits = self.parinfo(parinfo, "limits", default=[0.0, 0.0])
+        limited = self.parinfo(parinfo, "limited", default=[0, 0], n=npar)
+        limits = self.parinfo(parinfo, "limits", default=[0.0, 0.0], n=npar)
         if (limited is not None) and (limits is not None):
             ## Error checking on limits in parinfo
             (wh,) = numpy.nonzero(
@@ -1432,7 +1432,7 @@ class mpfit:
                 ## parameters.
                 self.covar = numpy.zeros([nn, nn], float)
                 for i in range(n):
-                    indices = ifree + ifree[i] * n
+                    indices = ifree + ifree[i] * nn  # row stride of covar
                     numpy.put(self.covar, indices, cv[:, i])
 
                 ## Compute errors in parameters
@@ -2167,7 +2167,7 @@ class mpfit:
         if len(wh) > 0:
             nsing = wh[0]
             wa1[wh[0] :] = 0
-        if nsing > 1:
+        if nsing >= 1:  # MINPACK: also back-substitute for a single column
             ## *** Reverse loop ***
             for j in range(nsing - 1, -1, -1):
                 wa1[j] = wa1[j] / r[j, j]

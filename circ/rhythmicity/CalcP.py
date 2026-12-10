@@ -166,7 +166,11 @@ def GammaFit(x, ydata, yerr, p0, limit):
     parinfo = [parbase1, parbase2, parbase3]
     for i in range(len(p0)):
         parinfo[i]["value"] = p0[i]
-        parinfo[i]["limits"] = [0.8 * p0[i], 1.2 * p0[i]]
+        # ±20% around the starting value. sorted() keeps lower <= upper for a
+        # negative p0 (gamma loc is often < 0), and a small floor keeps the
+        # interval non-degenerate at 0; mpfit rejects either and skips the fit.
+        half = max(0.2 * abs(p0[i]), 1e-3)
+        parinfo[i]["limits"] = [p0[i] - half, p0[i] + half]
 
     # Define the function arguments that you want to pass to your fit. Here you have
     # to adjust the limit keyword properly.
