@@ -160,3 +160,21 @@ def test_impute_raises_without_complete_cases(tmp_path):
     out = str(tmp_path / "o.txt")
     with pytest.raises(ValueError, match="complete-case"):
         imputable(df, missingness=0.9, neighbors=2).impute_data(out)
+
+
+def test_deduplicate_strips_only_trailing_t_suffix():
+    # #92: names containing an earlier 'T' must not be truncated.
+    from circ.limbr.imputation import imputable
+
+    df = pd.DataFrame(
+        {
+            "Peptide": ["pepA", "pepB"],
+            "Protein": ["ATP5A1T4", "MTOR_HUMANT12"],
+            "ZT02_1": [1.0, 2.0],
+            "ZT04_1": [1.5, 2.5],
+        }
+    )
+    obj = imputable(df, missingness=0.5)
+    obj.deduplicate()
+    prots = set(obj.data.index.get_level_values("Protein"))
+    assert prots == {"ATP5A1", "MTOR_HUMAN"}

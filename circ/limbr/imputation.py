@@ -77,7 +77,7 @@ class imputable:
         if (first_val[-2] == "T") & (first_val[-1].isdigit()):
             self.data[self.data.columns.values[1]] = self.data[
                 self.data.columns.values[1]
-            ].apply(lambda x: x.split("T")[0])
+            ].str.replace(r"T\d+$", "", regex=True)
 
         self.data = self.data.groupby(["Peptide", "Protein"]).mean()
         todrop = []
