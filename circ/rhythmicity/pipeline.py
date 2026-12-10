@@ -59,8 +59,13 @@ def _null_cache_key(
     limma,
     vash,
     noreps,
+    noreps_inputs=(),
 ):
-    """Return a hex digest that uniquely identifies a null distribution configuration."""
+    """Return a hex digest that uniquely identifies a null distribution configuration.
+
+    *noreps_inputs* are files the --noreps null depends on (the real data and
+    its CalcP output, from which the pooled SD is estimated).
+    """
 
     def _read(path):
         try:
@@ -80,6 +85,7 @@ def _null_cache_key(
             "limma": bool(limma),
             "vash": bool(vash),
             "noreps": bool(noreps),
+            "noreps_inputs": [_read(p) for p in noreps_inputs] if noreps else [],
             "version": _NULL_CACHE_VERSION,
         },
         sort_keys=True,
@@ -232,6 +238,7 @@ def main(args):
         args.limma,
         args.vash,
         args.noreps,
+        noreps_inputs=(fn, args.jtk) if args.noreps else (),
     )
     fn_null_out = _load_null_cache(null_key)
 
@@ -252,6 +259,13 @@ def main(args):
                 g.write("\t".join(line) + "\n")
 
         args.filename = fn_null
+        # The null run must not inherit the real run's gene selection or
+        # output/pickle paths: wnoise_* IDs never match -l/-n lists, and a
+        # user -k/-o would make it read or overwrite the real results (#105).
+        args.id_list = "DEFAULT"
+        args.null_list = "DEFAULT"
+        args.pickle = "DEFAULT"
+        args.output = "DEFAULT"
 
         if args.noreps:
             print("No replicates, skipping Limma procedure")

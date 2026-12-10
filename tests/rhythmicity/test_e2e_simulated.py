@@ -311,3 +311,17 @@ class TestCalcPOutput:
             f"All rhythmic GammaP values ({r_max_p:.4f}) should be below "
             f"all flat GammaP values ({f_min_p:.4f})"
         )
+
+
+def test_premade_pickle_round_trip(tmp_path):
+    # #105: the -k pickle is written as 3 items and must load back.
+    data_path = str(tmp_path / "null_data.txt")
+    write_null_data(data_path, n_genes=5)
+    args = _bootejtk_args(data_path, size=5)
+    args.write = True
+    _, pkl, _ = BooteJTK.main(args)
+    assert os.path.isfile(pkl)
+    args2 = _bootejtk_args(data_path, size=5)
+    args2.pickle = pkl
+    out2, _, _ = BooteJTK.main(args2)
+    assert len(pd.read_table(out2)) == 5
