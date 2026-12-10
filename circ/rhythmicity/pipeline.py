@@ -98,24 +98,35 @@ def _save_null_cache(key, src_path):
     shutil.copy2(src_path, _cached_null_path(key))
 
 
-def _setup_noreps_args(source_fn: str, jtk_fn: str, args) -> None:
+def _read_expression_table(fn: str) -> pd.DataFrame:
+    try:
+        return pd.read_table(fn, index_col="ID")
+    except ValueError:
+        try:
+            return pd.read_table(fn, index_col="#")
+        except ValueError:
+            raise ValueError(f'Input file header must start with "ID" or "#": {fn!r}')
+
+
+def _setup_noreps_args(
+    source_fn: str, jtk_fn: str, args, sd_source_fn: str | None = None
+) -> None:
     """Estimate per-timepoint SD from arrhythmic genes for the no-replicates path.
 
     Reads *source_fn*, finds arrhythmic genes from the CalcP output at *jtk_fn*,
     estimates a single pooled SD, writes _Sds / _Ns files, and sets
     args.means / args.sds / args.ns in-place.
+
+    *sd_source_fn* is the file whose genes *jtk_fn* describes (default
+    *source_fn*). For the null run the SD is estimated from the real data's
+    arrhythmic genes and applied to the null table, whose ``wnoise_*`` IDs
+    never appear in *jtk_fn*.
     """
-    try:
-        df = pd.read_table(source_fn, index_col="ID")
-    except ValueError:
-        try:
-            df = pd.read_table(source_fn, index_col="#")
-        except ValueError:
-            raise ValueError(
-                f'Input file header must start with "ID" or "#": {source_fn!r}'
-            )
+    df = _read_expression_table(source_fn)
+    df_sd = df if sd_source_fn is None else _read_expression_table(sd_source_fn)
     j = pd.read_table(jtk_fn, index_col="ID")
-    mean = df.loc[j[j.GammaP > 0.8].index].std(axis=1).dropna().mean()
+    arrhythmic = df_sd.index.intersection(j.index[j.GammaP > 0.8])
+    mean = df_sd.loc[arrhythmic].std(axis=1).dropna().mean()
     df_sds = pd.DataFrame(np.ones(df.shape) * mean, index=df.index, columns=df.columns)
     fn_sds = source_fn.replace(".txt", "_Sds_noRepsEst.txt")
     df_sds.to_csv(fn_sds, na_rep=np.nan, sep="\t")
@@ -240,7 +251,7 @@ def main(args):
         if args.noreps:
             print("No replicates, skipping Limma procedure")
             print("Estimating time point variance from arrhythmic genes")
-            _setup_noreps_args(fn_null, args.jtk, args)
+            _setup_noreps_args(fn_null, args.jtk, args, sd_source_fn=fn)
         elif args.limma:
             pref_null = fn_null.replace(".txt", "")
             if not args.vash:
