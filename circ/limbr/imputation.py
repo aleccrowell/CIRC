@@ -242,10 +242,9 @@ class imputable:
         # reform dataframe with imputed values from outdict
         meld = pd.DataFrame.from_dict(out, orient="index")
         meld.index = meld.index.astype(float)
-        meld.sort_index(inplace=True)
-        meld.set_index(
-            [self.data.index.get_level_values(0), self.data.index.get_level_values(1)],
-            inplace=True,
+        meld = meld.sort_index()
+        meld = meld.set_index(
+            [self.data.index.get_level_values(0), self.data.index.get_level_values(1)]
         )
         meld.columns = self.data.columns
         from circ.io import write_expression

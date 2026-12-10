@@ -22,7 +22,7 @@ circ/                        Main package
   io.py                      Shared I/O utilities (read_expression, write_expression, sidecar_path)
   simulations.py             Shared simulation class (3-class: circadian/linear/constitutive)
   pirs/                      Prediction Interval Ranking Score
-  bootjtk/                   Bootstrap empirical JTK circadian detection
+  rhythmicity/               BooteJTK + CalcP pipeline, limma/vooma, ECHO fitting
   limbr/                     KNN imputation + SVA batch-effect removal
   expression_classification/ Unified PIRS + BooteJTK classifier
 tests/                       pytest test suite (mirrors circ/ layout)
@@ -48,4 +48,4 @@ format-transparent I/O in custom scripts.
 
 - All modules follow a class-based API (e.g. `ranker`, `sva`, `Classifier`).
 - Pipeline outputs land alongside input files unless routed to a temp dir.
-- BooteJTK ref files live in `circ/bootjtk/ref_files/`.
+- BooteJTK ref files live in `circ/rhythmicity/ref_files/`.

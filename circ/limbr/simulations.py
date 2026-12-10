@@ -128,9 +128,9 @@ class analyze:
                     how="inner",
                 )
             )
-        self.merged[self.i].set_index("Protein", inplace=True)
-        self.merged[self.i].drop("ID", axis=1, inplace=True)
-        self.merged[self.i].fillna(1.0, inplace=True)
+        self.merged[self.i] = (
+            self.merged[self.i].set_index("Protein").drop("ID", axis=1).fillna(1.0)
+        )
         self.i += 1
 
     def _merged_dict(self) -> dict[str, pd.DataFrame]:
