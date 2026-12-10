@@ -120,14 +120,20 @@ class GeneSets:
         terms = [t for t in self.sets if self.info.at[t, "category"] in keep]
         return GeneSets({t: self.sets[t] for t in terms}, self.info.loc[terms])
 
-    def map_genes(self, mapping: Mapping[str, str]) -> "GeneSets":
+    def map_genes(self, mapping: Mapping[str, str | Iterable[str]]) -> "GeneSets":
         """Rename member genes (e.g. STRING protein IDs → user gene IDs).
 
-        Genes absent from *mapping* are dropped; several members mapping to
-        the same ID collapse to one.
+        Values may be a single ID or several (one protein can correspond to
+        more than one of your IDs).  Genes absent from *mapping* are dropped;
+        members mapping to the same ID collapse to one.
         """
+
+        def targets(g: str) -> Iterable[str]:
+            v = mapping[g]
+            return (v,) if isinstance(v, str) else v
+
         sets = {
-            t: frozenset(mapping[g] for g in genes if g in mapping)
+            t: frozenset(u for g in genes if g in mapping for u in targets(g))
             for t, genes in self.sets.items()
         }
         return GeneSets(sets, self.info)

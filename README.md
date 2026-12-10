@@ -11,7 +11,7 @@ integrating four complementary tools:
 | `circ.expression_classification` | Unified classifier combining PIRS, BooteJTK, and ECHO |
 | `circ.visualization` | Classification, comparison, and benchmark plots |
 | `circ.compare` | Cross-condition and cross-omics comparison |
-| `circ.enrichment` | Functional enrichment of CIRC groups (local over-representation analysis) |
+| `circ.enrichment` | Functional enrichment of CIRC groups, with local STRING annotations for circadian model organisms |
 
 A single `circ` CLI entry point wraps all three core tools, and all modules share
 the same `ZT{HH}_{rep}` column format so outputs chain directly between steps.
