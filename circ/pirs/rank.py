@@ -148,6 +148,16 @@ def _slope_permutation_worker(
 # ---------------------------------------------------------------------------
 
 
+def _fine_grid(tpoints, step: float = 0.1) -> np.ndarray:
+    """Evenly spaced grid from min to max time inclusive, never overshooting.
+
+    ``np.arange(lo, hi + step, step)`` accumulates float error and can emit a
+    point past ``hi`` (e.g. 4..16 ends at 16.1).
+    """
+    lo, hi = float(min(tpoints)), float(max(tpoints))
+    return np.linspace(lo, hi, int(round((hi - lo) / step)) + 1)
+
+
 class ranker:
     """Ranks and sorts expression profiles from most to least constitutive.
 
@@ -234,9 +244,8 @@ class ranker:
             Index = gene IDs, column ``score``, sorted ascending.
         """
         tpoints = self.tpoints
-        # Half-open arange excludes max(tpoints); add a step so the endpoint
-        # (which has equal leverage to the included min endpoint) is evaluated.
-        x_fine = np.arange(min(tpoints), max(tpoints) + 0.1, 0.1)
+        # Evaluate both endpoints (equal leverage) but never beyond them.
+        x_fine = _fine_grid(tpoints)
 
         # Pre-compute design matrices — shared across all genes
         X_obs = np.column_stack([np.ones(len(tpoints)), tpoints])
@@ -287,7 +296,7 @@ class ranker:
             raise RuntimeError("Call calculate_scores() before calculate_pvals().")
 
         tpoints = self.tpoints
-        x_fine = np.arange(min(tpoints), max(tpoints) + 0.1, 0.1)
+        x_fine = _fine_grid(tpoints)
 
         X_obs = np.column_stack([np.ones(len(tpoints)), tpoints])
         X_pinv = np.linalg.pinv(X_obs)
@@ -368,7 +377,7 @@ class ranker:
             )
 
         tpoints = self.tpoints
-        x_fine = np.arange(min(tpoints), max(tpoints) + 0.1, 0.1)
+        x_fine = _fine_grid(tpoints)
 
         X_obs = np.column_stack([np.ones(len(tpoints)), tpoints])
         X_pinv = np.linalg.pinv(X_obs)
@@ -492,7 +501,7 @@ class rsd_ranker:
     def calculate_scores(self) -> pd.DataFrame:
         """Compute RSD scores (sorted ascending)."""
         rsd = (
-            (1 + (1 / (4 * len(self.data))))
+            (1 + (1 / (4 * self.data.shape[1])))  # n = samples per gene
             * np.std(self.data.values, axis=1)
             / np.abs(np.mean(self.data.values, axis=1))
         )
