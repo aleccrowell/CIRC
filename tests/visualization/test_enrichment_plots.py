@@ -77,3 +77,51 @@ def test_network_plot_empty():
 
     ax = enrichment_network(pd.DataFrame(columns=["gene1", "gene2", "score"]))
     assert any("No interactions" in t.get_text() for t in ax.texts)
+
+
+def _psea_inputs():
+    import numpy as np
+
+    from circ.enrichment import psea
+
+    rng = np.random.default_rng(0)
+    ids = [f"g{i}" for i in range(300)]
+    res = pd.DataFrame(
+        {"label": "rhythmic", "phase_mean": rng.uniform(0, 24, 300)}, index=ids
+    )
+    res.loc[ids[:30], "phase_mean"] = rng.normal(8, 1, 30) % 24
+    res.loc[ids[30:60], "phase_mean"] = rng.normal(20, 1, 30) % 24
+    gs = GeneSets.from_dict(
+        {"morning": ids[:30], "evening": ids[30:60], "noise": ids[100:140]},
+        descriptions={"morning": "Morning genes", "evening": "Evening genes"},
+    )
+    return res, psea(res, gs, n_perm=1000)
+
+
+def test_psea_wheel_labels_significant_terms():
+    from circ.visualization import psea_wheel
+
+    _, out = _psea_inputs()
+    ax = psea_wheel(out)
+    texts = {t.get_text().strip() for t in ax.texts}
+    assert {"Morning genes", "Evening genes"} <= texts and "noise" not in texts
+    assert ax.get_theta_direction() == -1  # clockwise, like phase_wheel
+
+
+def test_psea_term_phases_one_panel_per_term():
+    from circ.visualization import psea_term_phases
+
+    res, out = _psea_inputs()
+    fig = psea_term_phases(res, out)
+    visible = [a for a in fig.axes if a.get_visible()]
+    assert len(visible) == 2
+
+
+def test_psea_plots_with_no_significant_terms():
+    from circ.visualization import psea_term_phases, psea_wheel
+
+    res, out = _psea_inputs()
+    out = out.assign(padj=1.0)
+    assert any("No significant" in t.get_text() for t in psea_wheel(out).texts)
+    fig = psea_term_phases(res, out)
+    assert any("No significant" in t.get_text() for t in fig.axes[0].texts)

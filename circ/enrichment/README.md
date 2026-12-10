@@ -5,8 +5,14 @@ among the genes in each CIRC group: expression labels, ECHO amplitude classes,
 or comparison status (gained / lost / …).  Everything runs **locally**: gene
 lists are never sent to an external service.
 
-> Status: phases 1–2 of [#22](https://github.com/aleccrowell/CIRC/issues/22).
-> Phase set enrichment analysis (PSEA) is planned next.
+Two complementary questions:
+
+- **Over-representation** (`enrich_groups`): which terms are enriched among
+  the genes in each group (e.g. rhythmic vs constitutive)?
+- **Phase coordination** (`psea`): do the rhythmic genes in a term peak at a
+  shared time of day?
+
+See [#22](https://github.com/aleccrowell/CIRC/issues/22) for the design.
 
 ## Quick start (STRING annotations)
 
@@ -155,3 +161,53 @@ viz.enrichment_dotplot(enr, n_terms=10, padj_threshold=0.05)  # size = genes, co
 viz.enrichment_heatmap(enr, n_terms=10, padj_threshold=0.05)  # group × term, significant cells only
 viz.enrichment_network(edges, labels=result["label"])         # STRING network, nodes by label
 ```
+
+## Phase set enrichment analysis (PSEA)
+
+Tests whether a term's rhythmic genes peak together, following Zhang et al.
+"Discovering biology in periodic data through phase set enrichment analysis
+(PSEA)", *J Biol Rhythms* 2016 31(3): 244–257 (doi:10.1177/0748730416631895).
+Phase is circular, so the test uses the Kuiper statistic, which does not
+depend on where the cycle starts.
+
+```python
+from circ.enrichment import psea, string_gene_sets
+import circ.visualization as viz
+
+gs = string_gene_sets(result, species="mouse")
+ph = psea(result, gs)                       # phases from result["phase_mean"]
+ph = psea(result, gs, null="rhythmic")      # see "Choosing the null" below
+
+viz.psea_wheel(ph)                          # significant terms on a ZT clock face
+viz.psea_term_phases(result, ph)            # phase histograms of the top terms
+```
+
+- **Genes used:** rhythmic genes only — by default those labelled
+  `rhythmic` or `noisy_rhythmic` (`rhythmic_labels=`), or any list via
+  `rhythmic=`.  Terms with 10–500 rhythmic members are tested (`min_size`,
+  `max_size`; PSEA's minimum is 10).
+- **Phase:** `phase_col="phase_mean"` (BooteJTK) by default; `echo_phase`
+  works too.  `period=24`.
+- **p-values:** simulated (`n_perm=10000`, seeded by default) as
+  `(b + 1) / (B + 1)`, then BH within each category.  Sets of up to 50 genes
+  use a null of exactly their size; larger sets use nulls simulated on a 5 %
+  grid of sizes, compared on Stephens' size-normalised scale — checked to
+  match exact simulation to p ≈ 1e-4.  ~10–20 s for a few thousand terms.
+- **Output:** `term`, `category`, `description`, `n_genes`, `mean_phase`
+  (circular mean, hours), `vector_strength` (0 = spread evenly, 1 = identical
+  phases), `kuiper_v`, `pvalue`, `padj`, `genes`.
+
+### Choosing the null
+
+| `null=` | Reference | Question answered |
+|---|---|---|
+| `"uniform"` (default; original PSEA) | phases uniform over the day | Do these genes peak together? |
+| `"rhythmic"` | phases of all rhythmic genes | Are they more coordinated than rhythmic genes in general? |
+
+If the rhythmic genes as a whole cluster at certain times of day — common in
+real tissues — almost every gene set inherits that clustering and is
+significant under the uniform null (in a simulation with two daily peaks,
+82 % of random gene sets were).  Check the overall phase distribution (e.g.
+`viz.phase_wheel(result)`); if it is not roughly uniform, use
+`null="rhythmic"`.  Both nulls are calibrated: random sets give
+P(p ≤ 0.05) ≈ 0.05.
