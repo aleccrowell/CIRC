@@ -58,6 +58,11 @@ gene_b  ...
 For proteomics data the first two columns are `Peptide` and `Protein` instead
 of the single `#` index column.
 
+Gene IDs should be unique.  If an ID appears more than once, `Classifier` and
+the PIRS rankers average the duplicate rows (with a warning) so every stage
+sees one profile per gene.  IDs are kept exactly as given, including leading
+zeros (`"0001"`).
+
 ### File format
 
 Inputs and outputs can be **Apache Parquet** (`.parquet`) or **tab-separated
@@ -135,7 +140,7 @@ sva_obj.output_default("normalized.parquet")
 
 normalized = sva_obj.svd_norm   # DataFrame available directly after normalize()
 
-clf = Classifier(normalized, reps=2)
+clf = Classifier(normalized, reps=2, seed=1)   # seed: reproducible bootstraps
 result = clf.run_all(slope_pvals=True, n_permutations=1000, n_jobs=4, echo=True)
 ```
 
@@ -153,6 +158,30 @@ ranked = r.pirs_sort(
     n_jobs=4,
 )
 ```
+
+## Rhythmicity p-values
+
+BooteJTK's τ statistic is turned into a p-value by CalcP, which compares each
+gene's τ with a cached **null distribution** of white-noise genes simulated
+with the same time-point design.  Two settings control this step
+(`--pvalue-method` / `--null-size` on `circ rhythm-calcp`, or the
+`pvalue_method` / `null_size` arguments of `Classifier`):
+
+| `--pvalue-method` | p-value | Notes |
+|---|---|---|
+| `hybrid` (default) | Empirical `(b+1)/(m+1)` whenever any null gene reaches the observed τ; beyond the largest null value, the gamma-fit tail capped at `1/(m+1)` | Calibrated like the empirical p-value, and still ranks genes stronger than the whole null |
+| `empirical` | `(b+1)/(m+1)` only | Exact, but cannot go below `1/(m+1)` |
+| `gamma` | Gamma-fit tail only | Conservative |
+| `legacy-min` | `min(empirical, gamma)` | Original BooteJTK/eJTK behaviour; about 1.2–1.3× too many false positives. Use only to reproduce published results |
+
+The null defaults to **10,000 genes** (`--null-size`), so empirical p-values
+resolve down to 1e-4.  It is computed once per design and cached in
+`~/.cache/circ/null_cache/`; the first run on a new design takes roughly
+10–15 minutes on one core.  `GammaBH` (exposed as `emp_p` by `Classifier`)
+is the BH-adjusted value of the chosen p-value.
+
+Bootstrap draws, missing-value imputation and the null simulation are random;
+pass `--seed N` (CLI) or `seed=N` (Python) for reproducible runs.
 
 ## CLI reference
 
@@ -250,7 +279,8 @@ from circ.simulations import simulate
 
 # Minimal expression-style simulation (no noise, no missing data)
 sim = simulate(tpoints=12, nrows=500, nreps=2, pcirc=0.3, plin=0.2, rseed=42)
-sim.write_output(out_name="sim")          # sim.txt + sim_true_classes.txt
+sim.write_output(out_name="sim.txt")      # sim.txt + sim_true_classes.txt
+sim.write_output(out_name="sim.parquet")  # sim.parquet + sim_true_classes.txt
 
 # Proteomics-style simulation (batch effects + missing data)
 sim = simulate(
@@ -267,6 +297,8 @@ sim.write_proteomics(out_name="sim")         # sim_with_noise.txt + sim_baseline
 
 Key attributes after construction: `sim.classes` (per-row string labels),
 `sim.sim` (clean scaled matrix), `sim.sim_miss` (with batch effects and NaN).
+`rseed` seeds the simulation's own random generators; the global
+`numpy.random` / `random` state is left untouched.
 
 ## License and attribution
 

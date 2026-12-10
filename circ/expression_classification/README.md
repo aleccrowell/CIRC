@@ -10,12 +10,14 @@ five expression patterns.
 |---|---|
 | `constitutive` | Stable expression, no significant slope, not rhythmic |
 | `rhythmic` | Stable-to-moderate expression with a strong circadian rhythm |
-| `linear` | Significant linear slope, not rhythmic |
+| `linear` | Significant linear slope (BH-corrected), not rhythmic |
 | `variable` | High PIRS score (non-constitutive), no slope, not rhythmic |
 | `noisy_rhythmic` | High PIRS score with a detectable rhythmic signal |
 
 `linear` is only emitted when slope p-values have been computed (see below).
-Without slope p-values the original four-label scheme is used.
+Without slope p-values the original four-label scheme is used.  The slope call
+uses the BH-corrected `slope_pval_bh`, matching the BH-corrected rhythmicity
+call (`emp_p`).
 
 ## Python API
 
@@ -25,8 +27,17 @@ Without slope p-values the original four-label scheme is used.
 from circ.expression_classification.classify import Classifier
 
 # Accepts a file path (TSV or Parquet) or a DataFrame
-clf = Classifier("normalized.parquet", anova=False, reps=2, size=50, workers=1)
+clf = Classifier(
+    "normalized.parquet", anova=False, reps=2, size=50, workers=1,
+    seed=None,               # int for reproducible bootstraps / null
+    pvalue_method="hybrid",  # CalcP p-value: hybrid | empirical | gamma | legacy-min
+    null_size=None,          # null genes; None = 10,000 (cached per design)
+)
 ```
+
+Duplicate gene IDs are averaged (with a warning) when the input is loaded.
+See [Rhythmicity p-values](../../README.md#rhythmicity-p-values) for what
+`pvalue_method` and `null_size` do.
 
 #### Step-by-step
 
@@ -43,7 +54,7 @@ clf.run_echo(workers=4)
 # 4. Classify — pass echo=True to include echo_amplitude_class in output
 result = clf.classify(
     pirs_percentile=50,       # genes at/below this PIRS percentile are "stable"
-    slope_pval_threshold=0.05,
+    slope_pval_threshold=0.05,  # on the BH-corrected slope p-value
     tau_threshold=0.5,
     emp_p_threshold=0.05,
     echo=True,
@@ -69,7 +80,7 @@ result = clf.run_all(
 | `pirs_score` | Raw PIRS constitutiveness score |
 | `slope_pval` / `slope_pval_bh` | Slope p-values (when `slope_pvals=True`) |
 | `tau_mean` | BooteJTK mean Kendall's τ across bootstraps |
-| `emp_p` | BH-corrected BooteJTK empirical p-value |
+| `emp_p` | BH-corrected CalcP p-value (`GammaBH`; method set by `pvalue_method`) |
 | `period_mean` | Estimated period (hours) |
 | `phase_mean` | Estimated phase (hours) |
 | `label` | Expression class (see table above) |
@@ -96,6 +107,10 @@ circ classify -f normalized.parquet -o classified.txt \
     --tau-threshold 0.5 \
     --emp-p-threshold 0.05
 
+# With PIRS slope p-values, enabling the `linear` label (slow: permutations)
+circ classify -f normalized.parquet -o classified.txt \
+    --slope-pvals --n-permutations 1000 --workers 4
+
 # With ECHO amplitude-aware classification
 circ classify -f normalized.parquet -o classified.txt \
     --reps 2 --size 50 --workers 4 \
@@ -114,5 +129,9 @@ circ classify -f normalized.parquet -o classified.txt \
 | `-z / --size` | 50 | Bootstrap iterations per gene (BooteJTK) |
 | `-j / --workers` | 1 | Parallel worker processes |
 | `--limma` | off | Apply Limma/Vash variance shrinkage before BooteJTK |
+| `--slope-pvals` | off | Compute PIRS slope p-values and enable the `linear` label |
+| `--pvals` | off | Also compute PIRS score p-values (`pval`, `pval_bh`) |
+| `--n-permutations` | 1000 | Permutations for `--pvals` / `--slope-pvals` |
+| `--slope-pval-threshold` | 0.05 | Maximum BH-corrected slope p-value for `linear` |
 | `--echo` | off | Run ECHO amplitude-aware fitting |
 | `--echo-p-threshold` | 0.05 | BH p-value cutoff for ECHO amplitude classification |

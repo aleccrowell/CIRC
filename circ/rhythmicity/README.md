@@ -37,6 +37,26 @@ Key BooteJTK flags:
 | `-p FILE` | Periods to test (default: 24 h) |
 | `-a FILE` | Asymmetry (waveform width) values |
 | `-s FILE` | Phase offsets |
+| `--seed N` | Seed for bootstrap draws, NA imputation and the null (reproducible runs) |
+
+`circ rhythm-calcp` also takes:
+
+| Flag | Default | Description |
+|---|---|---|
+| `--pvalue-method` | `hybrid` | How CalcP turns τ into a p-value: `hybrid`, `empirical`, `gamma`, or `legacy-min` (original BooteJTK) |
+| `--null-size N` | 10000 | White-noise genes in the cached null distribution |
+| `-B` | off | Basic mode: no limma/vash shrinkage (BooteJTK's own eBayes, sample SD with n−1 df) |
+
+See [Rhythmicity p-values](../../README.md#rhythmicity-p-values) for how the
+methods differ.  The `*_GammaP.txt` output has these p-value columns:
+
+| Column | Description |
+|---|---|
+| `empP` | Empirical p-value `(b+1)/(m+1)` against the null |
+| `GammaP` | Gamma-fit tail p-value (under `legacy-min`: `min(empP, gamma)`, as before) |
+| `P` | The p-value of the chosen `--pvalue-method` |
+| `PMethod` | The method used |
+| `GammaBH` | BH-adjusted `P` |
 
 ## Python API
 
