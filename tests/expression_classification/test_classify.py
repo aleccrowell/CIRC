@@ -520,3 +520,29 @@ class TestMakePipelineArgs:
         assert args.size == 20
         assert args.workers == 2
         assert args.basic is False
+
+
+class TestBootjtkHandoff:
+    """#93/#94: the temp-file round trip through BooteJTK must be lossless."""
+
+    @pytest.fixture
+    def awkward_frame(self, simulated_expression_file):
+        df = pd.read_csv(simulated_expression_file, sep="\t", index_col=0)
+        # Zero-padded numeric-looking string IDs, an unnamed index, and a NaN.
+        df.index = pd.Index([f"{i:04d}" for i in range(len(df))], dtype=object)
+        df.index.name = None
+        df.iloc[0, 0] = np.nan
+        return df
+
+    def test_ids_round_trip_and_nan_does_not_crash(self, awkward_frame):
+        clf = Classifier(awkward_frame, size=10, reps=2)
+        res = clf.run_bootjtk()
+        assert set(res.index) == set(awkward_frame.index)
+        assert all(isinstance(g, str) for g in res.index)
+
+    def test_classify_has_one_row_per_gene(self, awkward_frame):
+        clf = Classifier(awkward_frame, size=10, reps=2)
+        clf.run_pirs()
+        clf.run_bootjtk()
+        out = clf.classify()
+        assert len(out) == len(awkward_frame)
