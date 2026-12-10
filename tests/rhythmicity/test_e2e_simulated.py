@@ -282,16 +282,17 @@ class TestCalcPOutput:
                 f"{col} has out-of-range values: {out_of_range.tolist()}"
             )
 
-    def test_gammabh_geq_gammap(self, calcp_results):
-        """FDR-corrected values should be ≥ the uncorrected p-values."""
+    def test_gammabh_geq_p(self, calcp_results):
+        """GammaBH is BH applied to P (the --pvalue-method p-value), so it is
+        never below P. (GammaP is the raw gamma tail unless legacy-min.)"""
         df, _ = calcp_results
-        assert (df["GammaBH"] >= df["GammaP"] - 1e-9).all()
+        assert (df["GammaBH"] >= df["P"] - 1e-9).all()
 
     def test_rhythmic_genes_lower_pvalue_than_flat(self, calcp_results):
         df, gene_info = calcp_results
         r_ids = [g for g, p in gene_info.items() if p is not None]
         f_ids = [g for g, p in gene_info.items() if p is None]
-        assert df.loc[r_ids, "GammaP"].mean() < df.loc[f_ids, "GammaP"].mean()
+        assert df.loc[r_ids, "P"].mean() < df.loc[f_ids, "P"].mean()
 
     def test_rhythmic_genes_significant_at_alpha_05(self, calcp_results):
         """With amplitude=2 and 100 null genes, rhythmic genes must pass α=0.05."""
