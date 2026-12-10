@@ -10,8 +10,9 @@ def read_expression(
 ) -> pd.DataFrame:
     """Read an expression DataFrame from a file path, or return one unchanged.
 
-    Parquet files (detected by ``.parquet`` extension) carry their own index
-    and are returned as-is.  Tab-separated text files are read with the
+    Parquet files (detected by ``.parquet`` extension) normally carry their own
+    index; if they don't, a leading ``#``/``ID`` column (or ``Peptide``/
+    ``Protein`` for ``data_type='p'``) becomes the index.  Tab-separated text files are read with the
     appropriate index column(s) for the given *data_type*.
 
     Parameters
@@ -28,7 +29,15 @@ def read_expression(
         return source.copy()
     path = str(source)
     if Path(path).suffix.lower() == ".parquet":
-        return pd.read_parquet(path)
+        df = pd.read_parquet(path)
+        # Files written without a pandas index (R/arrow, to_parquet(index=False))
+        # carry the ID as an ordinary column; restore it as the index.
+        if isinstance(df.index, pd.RangeIndex) and df.index.name is None:
+            if data_type == "p" and {"Peptide", "Protein"} <= set(df.columns):
+                df = df.set_index(["Peptide", "Protein"])
+            elif len(df.columns) and df.columns[0] in ("#", "ID"):
+                df = df.set_index(df.columns[0])
+        return df
     if data_type == "p":
         return pd.read_csv(path, sep="\t").set_index(["Peptide", "Protein"])
     return pd.read_csv(path, sep="\t", header=0, index_col=0)
