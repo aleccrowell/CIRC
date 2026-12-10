@@ -1,5 +1,6 @@
 """Tests for circ.io — shared expression I/O utilities."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -169,3 +170,33 @@ def test_simulate_write_output_parquet_roundtrip(tmp_path):
     back = read_expression(out)
     assert back.shape == (10, 8)
     assert (tmp_path / "sim_true_classes.txt").exists()
+
+
+def test_average_duplicate_ids_warns_and_averages():
+    # #91
+    from circ.io import average_duplicate_ids
+
+    df = pd.DataFrame(
+        {"ZT00_1": [1.0, 3.0, 5.0], "ZT12_1": [2.0, 4.0, 6.0]},
+        index=pd.Index(["b", "a", "b"], name="#"),
+    )
+    with pytest.warns(UserWarning, match="1 duplicate"):
+        out = average_duplicate_ids(df)
+    assert list(out.index) == ["b", "a"]
+    assert out.loc["b"].tolist() == [3.0, 4.0]
+
+
+def test_ranker_handles_duplicate_ids():
+    from circ.pirs.rank import ranker
+
+    cols = [f"ZT{h:02d}_{r}" for h in (0, 6, 12, 18) for r in (1, 2)]
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame(
+        rng.normal(10, 1, (4, len(cols))),
+        index=pd.Index(["g1", "g2", "g1", "g3"], name="#"),
+        columns=cols,
+    )
+    with pytest.warns(UserWarning):
+        r = ranker(df, anova=False)
+    scores = r.pirs_sort()
+    assert sorted(scores.index) == ["g1", "g2", "g3"]

@@ -73,7 +73,7 @@ class Classifier:
         size: int = 50,
         workers: int = 1,
     ) -> None:
-        from circ.io import read_expression
+        from circ.io import average_duplicate_ids, read_expression
 
         if isinstance(source, pd.DataFrame):
             self._source: pd.DataFrame = source.copy()
@@ -81,6 +81,8 @@ class Classifier:
         else:
             self.filename = os.path.abspath(str(source))
             self._source = read_expression(self.filename)
+        # One row per gene for PIRS, BooteJTK and ECHO alike (#91).
+        self._source = average_duplicate_ids(self._source, "Classifier input")
         self.anova = anova
         self.reps = reps
         self.size = size
