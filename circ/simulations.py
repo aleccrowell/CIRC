@@ -193,13 +193,16 @@ class simulate:
     def write_output(self, out_name: str = "simulated_data.txt") -> None:
         """Write expression-format output (gene / # index).
 
-        Writes the scaled clean data to *out_name* and the per-row class
+        Writes the scaled clean data to *out_name* (Parquet if it ends in
+        ``.parquet``, tab-separated otherwise) and the per-row class
         labels to ``<stem>_true_classes.txt`` (where stem is *out_name*
         with its extension removed).
         """
         df = pd.DataFrame(self.sim, columns=self.cols)
         df.index.name = "#"
-        df.to_csv(out_name, sep="\t")
+        from circ.io import write_expression
+
+        write_expression(df, out_name)  # parquet when out_name ends in .parquet
         stem = os.path.splitext(out_name)[0]
         self._true_classes_df(index=df.index).to_csv(
             stem + "_true_classes.txt", sep="\t"

@@ -135,3 +135,37 @@ class TestSidecarPath:
 
     def test_no_directory_component(self):
         assert sidecar_path("out.parquet", "_bias") == "out_bias.parquet"
+
+
+def test_read_parquet_without_index_restores_id_column(tmp_path):
+    # #97: parquet written with the ID as a plain column (R/arrow, index=False).
+    from circ.io import read_expression
+
+    df = pd.DataFrame({"#": ["g1", "g2"], "ZT02_1": [1.0, 2.0], "ZT04_1": [3.0, 4.0]})
+    path = tmp_path / "noindex.parquet"
+    df.to_parquet(path, index=False)
+    out = read_expression(path)
+    assert list(out.index) == ["g1", "g2"]
+    assert list(out.columns) == ["ZT02_1", "ZT04_1"]
+
+
+def test_read_parquet_with_index_unchanged(tmp_path):
+    from circ.io import read_expression
+
+    df = pd.DataFrame({"ZT02_1": [1.0, 2.0]}, index=pd.Index(["a", "b"], name="#"))
+    path = tmp_path / "idx.parquet"
+    df.to_parquet(path)
+    pd.testing.assert_frame_equal(read_expression(path), df)
+
+
+def test_simulate_write_output_parquet_roundtrip(tmp_path):
+    # #96: a .parquet out_name must produce a real parquet file.
+    from circ.io import read_expression
+    from circ.simulations import simulate
+
+    sim = simulate(tpoints=4, nrows=10, nreps=2, rseed=1)
+    out = str(tmp_path / "sim.parquet")
+    sim.write_output(out_name=out)
+    back = read_expression(out)
+    assert back.shape == (10, 8)
+    assert (tmp_path / "sim_true_classes.txt").exists()
