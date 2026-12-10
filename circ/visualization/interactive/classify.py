@@ -1252,7 +1252,9 @@ def _add_panel(fig, name, df, row, col, polar_ref=None, **kw):
         )
         fig.add_trace(trace)
         # Match the standalone phase_wheel: ZT00 at top, clockwise, ZT ticks.
-        fig.update_layout({polar_ref or "polar": dict(angularaxis=_phase_angular_axis())})
+        fig.update_layout(
+            {polar_ref or "polar": dict(angularaxis=_phase_angular_axis())}
+        )
 
     elif name == "slope_pval_scatter":
         sp_col = "slope_pval_bh" if _has(df, "slope_pval_bh") else "slope_pval"
