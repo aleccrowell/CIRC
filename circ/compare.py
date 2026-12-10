@@ -288,7 +288,8 @@ def _is_rhythmic(result, emp_p_threshold, tau_threshold):
     has_emp_p = "emp_p" in result.columns and result["emp_p"].notna().any()
     has_tau = "tau_mean" in result.columns and result["tau_mean"].notna().any()
     if has_emp_p and has_tau:
-        return (result["emp_p"] < emp_p_threshold) & (
+        # <= to match Classifier.classify's rhythmicity test.
+        return (result["emp_p"] <= emp_p_threshold) & (
             result["tau_mean"] >= tau_threshold
         )
     elif has_tau:

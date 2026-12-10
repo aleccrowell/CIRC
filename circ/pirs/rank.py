@@ -251,7 +251,7 @@ class ranker:
         self.errors = pd.DataFrame.from_dict(es, orient="index")
         self.errors.columns = ["score"]
         self.errors.index = self.data.index
-        self.errors.sort_values("score", inplace=True)
+        self.errors = self.errors.sort_values("score")
         return self.errors
 
     def calculate_pvals(
@@ -498,7 +498,7 @@ class rsd_ranker:
         )
         self.rsd = pd.DataFrame(rsd, index=self.data.index)
         self.rsd.columns = ["score"]
-        self.rsd.sort_values("score", inplace=True)
+        self.rsd = self.rsd.sort_values("score")
         return self.rsd
 
     def rsd_sort(self, outname: str | None = None) -> pd.DataFrame:

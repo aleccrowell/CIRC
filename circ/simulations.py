@@ -227,17 +227,17 @@ class simulate:
         ]
 
         # With-noise file (batch effects + missing → NULL)
-        noisy_df = pd.DataFrame(self.sim_miss, columns=self.cols).fillna("NULL")
+        noisy_df = pd.DataFrame(self.sim_miss, columns=self.cols)
         noisy_df.insert(0, "Protein", prots)
         noisy_df.insert(0, "Peptide", peps)
-        noisy_df.set_index("Peptide", inplace=True)
+        noisy_df = noisy_df.set_index("Peptide")
         noisy_df.insert(len(self.cols) + 1, "pool_01", ["1"] * self.nrows)
-        noisy_df.to_csv(out_name + "_with_noise.txt", sep="\t")
+        noisy_df.to_csv(out_name + "_with_noise.txt", sep="\t", na_rep="NULL")
 
         # Baseline file (clean, unscaled)
         base_df = pd.DataFrame(self._raw, columns=self.cols)
         base_df.insert(0, "Protein", prots)
-        base_df.set_index("Protein", inplace=True)
+        base_df = base_df.set_index("Protein")
         base_df.index.name = "#"
         base_df.to_csv(out_name + "_baseline.txt", sep="\t")
 

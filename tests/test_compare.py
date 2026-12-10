@@ -404,3 +404,13 @@ class TestLabelChangeTable:
             assert lbl in _LABEL_ORDER
         for lbl in ct.columns:
             assert lbl in _LABEL_ORDER
+
+
+def test_is_rhythmic_threshold_inclusive_like_classifier():
+    # #113: a gene exactly at the emp_p threshold is 'rhythmic' in the
+    # classifier (<=), so compare must agree.
+    from circ.compare import _is_rhythmic
+
+    res = pd.DataFrame({"emp_p": [0.05, 0.0500001], "tau_mean": [0.9, 0.9]})
+    out = _is_rhythmic(res, emp_p_threshold=0.05, tau_threshold=0.5)
+    assert list(out) == [True, False]
