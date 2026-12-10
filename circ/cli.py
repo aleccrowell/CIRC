@@ -14,6 +14,7 @@ _LABEL_STYLES: dict[str, str] = {
     "constitutive": "blue",
     "variable": "yellow",
     "noisy_rhythmic": "magenta",
+    "linear": "cyan",
 }
 
 
@@ -74,6 +75,11 @@ def _run_classify(args: argparse.Namespace) -> None:
         workers=args.workers,
     )
     result = clf.run_all(
+        pvals=args.pvals,
+        slope_pvals=args.slope_pvals,
+        n_permutations=args.n_permutations,
+        n_jobs=args.workers,
+        slope_pval_threshold=args.slope_pval_threshold,
         basic=not args.limma,
         pirs_percentile=args.pirs_percentile,
         tau_threshold=args.tau_threshold,
@@ -222,7 +228,8 @@ def _add_classify_parser(
         help="Classify expression profiles using PIRS + BooteJTK",
         description=(
             "Runs PIRS constitutiveness scoring and BooteJTK rhythmicity detection "
-            "then labels each gene as: constitutive, rhythmic, variable, or noisy_rhythmic."
+            "then labels each gene as: constitutive, rhythmic, variable, or noisy_rhythmic "
+            "(plus linear with --slope-pvals)."
         ),
     )
     p.add_argument(
@@ -296,6 +303,35 @@ def _add_classify_parser(
         "--limma",
         action="store_true",
         help="Use Limma/Vash variance shrinkage before BooteJTK",
+    )
+    p.add_argument(
+        "--slope-pvals",
+        action="store_true",
+        dest="slope_pvals",
+        help="Compute PIRS slope p-values (permutation test) and enable the "
+        "'linear' label. Slow on large inputs.",
+    )
+    p.add_argument(
+        "--pvals",
+        action="store_true",
+        help="Also compute PIRS score p-values (permutation test; adds "
+        "pval/pval_bh columns).",
+    )
+    p.add_argument(
+        "--n-permutations",
+        type=int,
+        default=1000,
+        metavar="N",
+        dest="n_permutations",
+        help="Permutations for --pvals/--slope-pvals (default: 1000)",
+    )
+    p.add_argument(
+        "--slope-pval-threshold",
+        type=float,
+        default=0.05,
+        metavar="FLOAT",
+        dest="slope_pval_threshold",
+        help="Maximum slope p-value for the 'linear' label (default: 0.05)",
     )
     p.add_argument(
         "--echo",
