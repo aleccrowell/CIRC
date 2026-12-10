@@ -30,6 +30,14 @@ All figures land in `./figures/`.  Intermediate files (imputed data,
 normalized data, pool maps) are written to a `tempfile.TemporaryDirectory`
 and cleaned up automatically when the script exits.
 
+> **First run is slower:** rhythmicity p-values come from a 10,000-gene
+> white-noise null that is simulated once per time-point design and cached in
+> `~/.cache/circ/null_cache/` (see
+> [Rhythmicity p-values](../README.md#rhythmicity-p-values)).  The first
+> example to use a new design builds it — about 5–15 minutes depending on the
+> machine; later runs reuse it.  The examples use more than one design and
+> preprocessing setting, so a fresh machine builds a few of these.
+
 > **Stale figures:** `./figures/` is gitignored and accumulates output from
 > every run.  If you change simulation parameters or update an example, old
 > numbered files from a previous run may remain alongside new ones.  Delete
@@ -41,8 +49,9 @@ and cleaned up automatically when the script exits.
 
 ### 01 — Classify and explore ([`01_classify_and_explore.py`](01_classify_and_explore.py))
 
-**Starting point for new users.**  Simulates a standard expression dataset,
-classifies it with `Classifier.run_all()`, and produces four focused views:
+**Starting point for new users.**  Simulates a standard expression dataset
+(12 time points every 2 h × 2 replicates — one full day), classifies it with
+`Classifier.run_all()`, and produces four focused views:
 
 - Dataset overview (label distribution, PIRS score distribution, mean
   expression profiles, and a clustered expression heatmap)
@@ -55,6 +64,10 @@ classifies it with `Classifier.run_all()`, and produces four focused views:
 ![Classification overview](../docs/figures/01_overview.png)
 
 Figures saved: `01_`, `01b_`, `02_` – `04_`
+
+> Examples 01, 02, 03 and 05 sample a full day (12 time points).  With fewer
+> time points (e.g. 8 spanning 16 h) BH-corrected rhythm calls lose most of
+> their power at this sample size — try `tpoints=8` to see the difference.
 
 ---
 
@@ -183,6 +196,6 @@ different scripts can coexist in `./figures/` without collisions:
 For full API documentation see the module READMEs:
 [`circ.limbr`](../circ/limbr/README.md) ·
 [`circ.pirs`](../circ/pirs/README.md) ·
-[`circ.bootjtk`](../circ/bootjtk/README.md) ·
+[`circ.rhythmicity`](../circ/rhythmicity/README.md) ·
 [`circ.expression_classification`](../circ/expression_classification/README.md) ·
 [`circ.visualization`](../circ/visualization/README.md)

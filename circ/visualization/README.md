@@ -25,22 +25,24 @@ viz.label_distribution(result_A, ax=axes[0], xlim=xmax)
 # Scatter of PIRS score vs TauMean with decision boundaries
 viz.pirs_vs_tau(result, pirs_percentile=50, tau_threshold=0.5, ax=ax)
 
-# Volcano: PIRS score vs −log₁₀(empirical p-value), with quadrant labels
+# Volcano: PIRS score vs −log₁₀(emp_p, the BH-adjusted rhythmicity p-value),
+# with quadrant labels
 viz.volcano(result, emp_p_threshold=0.05, ax=ax)
 
 # KDE of PIRS scores split by label
 viz.pirs_score_distribution(result, ax=ax)
 
-# PIRS score vs −log₁₀(GammaBH p-value)
+# PIRS score vs −log₁₀(pval_bh), the PIRS score p-value (needs pvals=True)
 viz.pirs_pval_scatter(result, ax=ax)
 
-# TauMean vs −log₁₀(GammaBH p-value)
+# TauMean vs −log₁₀(emp_p): the BooteJTK decision space
 viz.tau_pval_scatter(result, ax=ax)
 
-# Slope significance vs rhythmicity significance
+# PIRS score vs −log₁₀(slope_pval_bh) (needs slope_pvals=True)
 viz.slope_pval_scatter(result, ax=ax)
 
-# Slope p-value vs TauMean scatter
+# Slope significance vs rhythmicity significance:
+# −log₁₀(slope_pval_bh) vs −log₁₀(emp_p)
 viz.slope_vs_rhythm(result, ax=ax)
 
 # Polar histogram of estimated phase angles (rhythmic genes only)
@@ -69,12 +71,20 @@ viz.gene_profile(expression, gene_id, ax=ax)           # no classifications
 viz.expression_heatmap(expression, result, n_per_label=20, ax=ax)
 viz.expression_heatmap(expression, ax=ax)              # no classifications
 
-# How classification counts change as the PIRS threshold sweeps
+# Per-label ECDFs of PIRS score, with the current percentile cut marked
 viz.threshold_sensitivity(result, pirs_percentile=50, ax=ax)
 
 # Adaptive multi-panel summary (panels present depend on available columns)
 fig = viz.classification_summary(result, outpath="summary.png")
 ```
+
+Scatter plots show every gene: axes span the full data range, and when a
+positive variable such as the PIRS score covers more than two orders of
+magnitude the x-axis switches to a log scale.  Functions that save to
+`outpath` close the figure they created afterwards (the returned figure is
+still usable), so they can be called in loops without accumulating open
+figures.  Plots also accept classification tables in which no gene has a
+PIRS score.
 
 ### Comparison plots
 
@@ -166,7 +176,7 @@ fig = iviz.period_distribution(result)
 fig = iviz.phase_amplitude_scatter(result)
 fig = iviz.top_constitutive_candidates(result)
 fig = iviz.expression_heatmap(expression, result)  # hover shows gene + z-score
-fig = iviz.classification_summary(result)          # adaptive multi-panel
+fig = iviz.classification_summary(result)          # same panels as the static summary
 
 # Comparison plots
 fig = iviz.rhythmicity_shift_scatter(comparison)   # hover shows gene ID + Δτ
