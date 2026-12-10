@@ -43,6 +43,27 @@ def read_expression(
     return pd.read_csv(path, sep="\t", header=0, index_col=0)
 
 
+def average_duplicate_ids(df: pd.DataFrame, context: str = "") -> pd.DataFrame:
+    """Average rows that share a gene ID, warning once; otherwise return *df*.
+
+    Duplicate IDs make ``df.loc[gene]`` return a frame instead of a row and
+    duplicate results downstream (#91). Order of first appearance is kept.
+    """
+    if not df.index.has_duplicates:
+        return df
+    import warnings
+
+    n_dup = int(df.index.duplicated().sum())
+    where = f" in {context}" if context else ""
+    warnings.warn(
+        f"{n_dup} duplicate gene ID row(s){where}; averaging rows that share an ID.",
+        UserWarning,
+        stacklevel=3,
+    )
+    levels = list(range(df.index.nlevels))
+    return df.groupby(level=levels, sort=False).mean()
+
+
 def write_expression(df: pd.DataFrame, path: str | Path) -> None:
     """Write an expression DataFrame to disk.
 

@@ -184,9 +184,9 @@ class ranker:
     """
 
     def __init__(self, source: str | Path | pd.DataFrame, anova: bool = True) -> None:
-        from circ.io import read_expression
+        from circ.io import average_duplicate_ids, read_expression
 
-        self.data = read_expression(source)
+        self.data = average_duplicate_ids(read_expression(source), "ranker input")
         # Drop all-zero rows before scoring — they produce degenerate PIRS scores
         # (mean ≈ 0 forces the denominator clamp, making every gene look identical).
         self.data = self.data[(self.data.T != 0).any()]
@@ -493,9 +493,9 @@ class rsd_ranker:
     """
 
     def __init__(self, source: str | Path | pd.DataFrame) -> None:
-        from circ.io import read_expression
+        from circ.io import average_duplicate_ids, read_expression
 
-        self.data = read_expression(source)
+        self.data = average_duplicate_ids(read_expression(source), "rsd_ranker input")
         self.data = self.data[(self.data.T != 0).any()]
 
     def calculate_scores(self) -> pd.DataFrame:
