@@ -593,3 +593,14 @@ def test_summary_figure_closed_after_saving(full_clf, tmp_path):
     assert (tmp_path / "s.png").exists()
     assert fig.number not in plt.get_fignums()
     assert len(plt.get_fignums()) == before
+
+
+def test_scatter_uses_log_x_for_wide_positive_range(full_clf):
+    # #112: one extreme PIRS score must not squash the other points.
+    df = full_clf.copy()
+    df["pirs_score"] = df["pirs_score"] + 0.5
+    df.loc[df.index[0], "pirs_score"] = 5000.0
+    ax = volcano(df)
+    assert ax.get_xscale() == "log"
+    ax2 = volcano(full_clf.assign(pirs_score=full_clf["pirs_score"] + 1.0))
+    assert ax2.get_xscale() == "linear"

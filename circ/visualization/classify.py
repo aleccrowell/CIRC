@@ -98,14 +98,21 @@ def _clip_axes_to_data(ax, x_series, y_series):
     """Fit axis limits to the full data range plus a small margin.
 
     Earlier versions clipped at the 99th percentile, which silently hid the
-    most significant genes (#112); every point is now kept in view.
+    most significant genes (#112); every point is now kept in view.  When a
+    positive x variable (e.g. PIRS score) spans more than two orders of
+    magnitude, the x-axis switches to a log scale so a few extreme genes do
+    not squash the rest into a single column.
     """
     x = x_series.replace([np.inf, -np.inf], np.nan).dropna()
     y = y_series.replace([np.inf, -np.inf], np.nan).dropna()
     if len(x) >= 2:
         xlo, xhi = float(x.min()), float(x.max())
-        margin = max((xhi - xlo) * 0.05, 1e-6)
-        ax.set_xlim(xlo - margin, xhi + margin)
+        if xlo > 0 and xhi / xlo > 100:
+            ax.set_xscale("log")
+            ax.set_xlim(xlo / 1.25, xhi * 1.25)
+        else:
+            margin = max((xhi - xlo) * 0.05, 1e-6)
+            ax.set_xlim(xlo - margin, xhi + margin)
     if len(y) >= 2:
         ylo, yhi = float(y.min()), float(y.max())
         margin = max((yhi - ylo) * 0.05, 1e-6)

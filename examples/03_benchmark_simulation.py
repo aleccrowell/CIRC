@@ -49,7 +49,8 @@ FIGURES.mkdir(exist_ok=True)
 # ---------------------------------------------------------------------------
 print("Simulating data (larger run for reliable benchmark) …")
 sim = simulate(
-    tpoints=8, nrows=500, nreps=2,
+    # 12 points every 2 h = one full day: enough power for BH-corrected rhythm calls
+    tpoints=12, nrows=500, nreps=2,
     pcirc=0.25, plin=0.15,
     rseed=0,
 )
