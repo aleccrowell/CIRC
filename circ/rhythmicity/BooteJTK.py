@@ -183,7 +183,9 @@ def main(args):
             )
             d_data_master = eBayes(d_data_master, D_null)
         elif "premade" in opt:
-            d_data_master, d_order_probs = pickle.load(open(fn_out_pkl, "rb"))
+            # Written as [d_data, d_order_probs, d_boots] (see write_pickle).
+            with open(fn_out_pkl, "rb") as fh:
+                d_data_master, d_order_probs, _ = pickle.load(fh)
 
     def add_on_out(outfile):
         add_on = 1
