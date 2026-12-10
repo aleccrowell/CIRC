@@ -78,7 +78,9 @@ def _estimate_prior(sds, dfs):
     -------
     (d0, s0) : (float, float)
         Prior degrees of freedom and prior standard deviation.
-        Returns (0, median(sds)) when there is insufficient data.
+        Returns (0, median(sds)) when there is insufficient data, and
+        (inf, s0) when the SDs show no excess variance (limma's d0 = Inf:
+        every SD is shrunk fully to s0).
     """
     sds = np.asarray(sds, dtype=float)
     dfs = np.asarray(dfs, dtype=float)
@@ -112,7 +114,9 @@ def _estimate_prior(sds, dfs):
     emean = float(np.nanmean(e))
     tri_rhs = float(np.nanmean((e - emean) ** 2 * G / (G - 1) - tg_fn(dg / 2.0)))
     if tri_rhs <= 0:
-        return 0.0, float(np.exp(emean / 2.0))
+        # No evidence of between-feature variance beyond sampling noise:
+        # limma sets d0 = Inf (maximal shrinkage), not 0 (none).
+        return float("inf"), float(np.exp(emean / 2.0))
     d0 = 2.0 * _solve_trigamma(tri_rhs)
     s0 = float(np.sqrt(np.exp(emean + dg_fn(d0 / 2.0) - np.log(d0 / 2.0))))
     return d0, s0
@@ -127,9 +131,12 @@ def _posterior_sd(sd_pre, dfs, d0, s0):
     sd_pre = np.asarray(sd_pre, dtype=float)
     dfs = np.asarray(dfs, dtype=float)
     has_data = np.isfinite(sd_pre) & (dfs > 0)
-    numerator = np.where(has_data, d0 * s0**2 + dfs * sd_pre**2, d0 * s0**2)
-    denominator = np.where(has_data, d0 + dfs, max(d0, 1e-10))
-    return np.sqrt(numerator / denominator)
+    if np.isinf(d0):
+        return np.full(sd_pre.shape, float(s0))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        post = np.sqrt((d0 * s0**2 + dfs * sd_pre**2) / (d0 + dfs))
+    # Features without a usable SD get the prior (even when d0 == 0).
+    return np.where(has_data, post, float(s0))
 
 
 # ---------------------------------------------------------------------------
