@@ -15,10 +15,10 @@ _forkserver_pool = _mp.get_context("forkserver").Pool
 
 def _time_order(columns) -> list[int]:
     """Column positions sorted by numeric time point (stable for replicates)."""
-    times = [
-        int(_TPOINT_PREFIX_RE.sub("", str(c)).split("_")[0]) for c in columns
-    ]
+    times = [int(_TPOINT_PREFIX_RE.sub("", str(c)).split("_")[0]) for c in columns]
     return sorted(range(len(times)), key=lambda i: times[i])
+
+
 from sklearn import preprocessing
 from sklearn.decomposition import PCA
 from scipy.stats import linregress, f_oneway
@@ -63,7 +63,10 @@ def _perm_worker(rseed: int) -> np.ndarray:
 
     if _perm_designtype in ("c", "t"):
         resstar = np.array(
-            [row - lowess(row, _perm_tpoints, it=1, return_sorted=False) for row in rstar]
+            [
+                row - lowess(row, _perm_tpoints, it=1, return_sorted=False)
+                for row in rstar
+            ]
         )
     else:
         blocks = np.asarray(_perm_block_design)
@@ -268,7 +271,9 @@ class sva:
 
             """
             cors = [
-                -np.sum((row - lowess(row, self.tpoints, it=1, return_sorted=False)) ** 2)
+                -np.sum(
+                    (row - lowess(row, self.tpoints, it=1, return_sorted=False)) ** 2
+                )
                 for row in tqdm(self.data.values)
             ]
             self.cors = np.asarray(cors)
@@ -345,7 +350,10 @@ class sva:
         def get_l_res(arr):
             """calculates residuals from a lowess model for timecourse designs"""
             return np.array(
-                [row - lowess(row, self.tpoints, it=1, return_sorted=False) for row in arr]
+                [
+                    row - lowess(row, self.tpoints, it=1, return_sorted=False)
+                    for row in arr
+                ]
             )
 
         def get_b_res(arr):
