@@ -336,3 +336,41 @@ class TestProcessGene:
         # First two fields are gene ID and waveform name
         assert out_line[0] == self.gene_id
         assert out_line[1] == "cosine"
+
+
+class TestPooledNullSD:
+    # #101: pooled SD is sqrt(E[x^2] - E[x]^2), not sqrt(E[x^2] + E[x]^2).
+    def test_two_groups(self):
+        d = {"g": [[0.0, 10.0], [1.0, 1.0], [2, 2]]}
+        out = B.get_series_data(d, ["g"])
+        m, sd, n = out["g"]
+        assert m == pytest.approx(5.0)
+        assert n == 4
+        assert sd == pytest.approx(np.sqrt(26.0))  # E[x^2]=51, E[x]^2=25
+
+
+class TestEBayesPrior:
+    # #102: the trigamma solve must actually iterate; x<=0 means d0=inf.
+    def test_shrinks_to_common_sd_when_no_excess_variance(self):
+        d = {f"g{i}": [[0.0, 1.0], [1.0, 1.0], [3, 3]] for i in range(20)}
+        out = B.eBayes(d)
+        sds = np.concatenate([np.asarray(v[1], dtype=float) for v in out.values()])
+        assert np.all(np.isfinite(sds))
+        np.testing.assert_allclose(sds, sds[0])
+
+    def test_posterior_sd_finite_and_positive_with_heterogeneous_sds(self):
+        rng = np.random.default_rng(0)
+        d = {
+            f"g{i}": [[0.0] * 4, list(rng.gamma(2.0, 0.5, size=4)), [3] * 4]
+            for i in range(50)
+        }
+        out = B.eBayes(d)
+        sds = np.concatenate([np.asarray(v[1], dtype=float) for v in out.values()])
+        assert np.all(np.isfinite(sds)) and np.all(sds > 0)
+
+
+def test_dict_order_probs_tolerates_missing_timepoint():
+    # #103: a time point with all replicates missing must not crash.
+    d, s3 = B.dict_order_probs([1.0, np.nan, 3.0], [0.1, np.nan, 0.1], [2, 0, 2], size=20)
+    assert np.isfinite(s3).all()
+    assert sum(d.values()) == pytest.approx(1.0)
