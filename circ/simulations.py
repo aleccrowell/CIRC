@@ -33,7 +33,9 @@ class simulate:
     phase_prop : float
         Fraction of circadian profiles in the secondary phase (phase + π).
     phase_noise : float
-        Standard deviation of per-profile phase jitter.
+        Standard deviation (radians) of the phase jitter, drawn independently
+        for each replicate of a circadian profile; the secondary-phase flip
+        (``phase_prop``) is drawn once per profile.
     amp_noise : float
         Standard deviation of amplitude noise added to every profile.
     n_batch_effects : int
