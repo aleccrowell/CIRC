@@ -74,11 +74,17 @@ def main(args):
         empPs = jtk[["BF", "empP"]].apply(min, axis=1)
     jtk.loc[:, "empP"] = empPs
 
-    ps = gd.sf(keys)
-    jtk["GammaP"] = ps
-
-    ps = jtk[["empP", "GammaP"]].apply(min, axis=1)
-    jtk.loc[:, "GammaP"] = ps
+    gammaPs = gd.sf(keys)
+    method = getattr(args, "pvalue_method", None) or DEFAULT_PVALUE_METHOD
+    ps = combine_pvalues(
+        keys, np.asarray(taus, dtype=float), np.asarray(empPs), gammaPs, method
+    )
+    # GammaP keeps its historical meaning, min(empP, gamma), under legacy-min
+    # only; otherwise it is the gamma-fit tail p-value itself. P is the
+    # p-value used for GammaBH under the chosen method.
+    jtk["GammaP"] = ps if method == "legacy-min" else gammaPs
+    jtk["P"] = ps
+    jtk["PMethod"] = method
 
     jtk["GammaBH"] = list(ssm.multipletests(ps, method="fdr_bh")[1])
 
@@ -86,11 +92,62 @@ def main(args):
     jtk.to_csv(fn_out, sep="\t", na_rep=np.nan)
 
 
+PVALUE_METHODS = ("hybrid", "empirical", "gamma", "legacy-min")
+DEFAULT_PVALUE_METHOD = "hybrid"
+
+
+def combine_pvalues(obs, null, emp_p, gamma_p, method=DEFAULT_PVALUE_METHOD):
+    """One p-value per observed tau from the empirical and gamma-fit estimates.
+
+    Both estimate the same tail probability P(null tau >= observed), so they
+    are not combined as independent tests (Fisher/Stouffer do not apply):
+
+    - ``hybrid`` (default): the empirical ``(b+1)/(m+1)`` whenever at least
+      one null value reaches the observed tau; beyond the largest null value,
+      the gamma-fit tail capped at the empirical floor ``1/(m+1)``. It equals
+      ``empirical`` wherever the null resolves the tail and only ranks the
+      genes that lie beyond the whole null. Monotone in tau.
+    - ``empirical``: the empirical p-value only (exact; floored at 1/(m+1)).
+    - ``gamma``: the gamma-fit tail p-value everywhere (conservative in
+      calibration tests).
+    - ``legacy-min``: ``min(empP, GammaP)`` as in the original BooteJTK/eJTK
+      CalcP (Hutchison et al.). Anti-conservative (about 1.2-1.3x the nominal
+      false-positive rate with a 10k null); kept for comparability with
+      published results.
+    """
+    obs = np.asarray(obs, dtype=float)
+    emp_p = np.asarray(emp_p, dtype=float)
+    gamma_p = np.asarray(gamma_p, dtype=float)
+    if method == "legacy-min":
+        return np.minimum(emp_p, gamma_p)
+    if method == "empirical":
+        return emp_p
+    if method == "gamma":
+        return gamma_p
+    if method != "hybrid":
+        raise ValueError(
+            f"pvalue method must be one of {PVALUE_METHODS}, got {method!r}"
+        )
+    null_sorted = np.sort(np.asarray(null, dtype=float))
+    null_sorted = null_sorted[np.isfinite(null_sorted)]
+    exceed = len(null_sorted) - np.searchsorted(null_sorted, obs, side="left")
+    floor = 1.0 / (len(null_sorted) + 1)
+    return np.where(exceed >= 1, emp_p, np.minimum(gamma_p, floor))
+
+
 def empP(taus, emps):
-    taus = np.array(taus)
-    emps = np.array(emps)
-    ps = (np.sum(emps[None, :] >= taus[:, None], axis=1) + 1) / float(len(emps) + 1)
-    return ps
+    """Empirical p-value (b + 1) / (m + 1), b = #null values >= tau.
+
+    Uses a sorted search (O((n + m) log m)) rather than an n x m comparison
+    matrix, which is large for genome-scale data with a 10k null. NaN null
+    values are ignored.
+    """
+    taus = np.asarray(taus, dtype=float)
+    emps = np.sort(np.asarray(emps, dtype=float))
+    emps = emps[np.isfinite(emps)]
+    b = len(emps) - np.searchsorted(emps, taus, side="left")
+    b = np.where(np.isnan(taus), 0, b)
+    return (b + 1) / float(len(emps) + 1)
 
 
 def prepare(taus):
@@ -239,7 +296,21 @@ def __create_parser__():
         default=False,
         help="A flag without arguments indicating that the p-value calculation should use the fitting method gauranteed to produce conservative results. THIS FITTING HAS BEEN SHOWN TO BE UNSTABLE IN CERTAIN SITUATIONS AND WILL BE FIXED IN AN UPCOMING VERSION..",
     )
+    add_pvalue_method_argument(analysis)
     return p
+
+
+def add_pvalue_method_argument(group):
+    group.add_argument(
+        "--pvalue-method",
+        dest="pvalue_method",
+        choices=PVALUE_METHODS,
+        default=DEFAULT_PVALUE_METHOD,
+        help="How the empirical and gamma-fit p-values give the reported P: "
+        "hybrid (empirical; gamma tail only beyond the largest null value, "
+        "capped at 1/(m+1)), empirical, gamma (conservative), or legacy-min "
+        "(min of the two, as in the original BooteJTK/eJTK; anti-conservative).",
+    )
 
 
 def cli():

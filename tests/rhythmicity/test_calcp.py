@@ -78,3 +78,50 @@ class TestPrepare:
         taus = np.random.default_rng(5).normal(0.5, 0.1, 200)
         keys, _, yerr, _, _ = CalcP.prepare(taus)
         assert len(yerr) == len(keys)
+
+
+class TestCombinePvalues:
+    """CalcP --pvalue-method: hybrid default, legacy-min for compatibility."""
+
+    def _setup(self):
+        rng = np.random.default_rng(0)
+        null = rng.gamma(4.0, 0.08, 1000)
+        obs = np.array([0.1, 0.3, 0.6, null.max() + 0.05, null.max() + 0.3])
+        emp = CalcP.empP(obs, null)
+        gam = np.array([0.9, 0.4, 0.02, 5e-3, 1e-7])
+        return obs, null, emp, gam
+
+    def test_legacy_min_matches_original(self):
+        obs, null, emp, gam = self._setup()
+        np.testing.assert_allclose(
+            CalcP.combine_pvalues(obs, null, emp, gam, "legacy-min"),
+            np.minimum(emp, gam),
+        )
+
+    def test_hybrid_is_empirical_within_null_range(self):
+        obs, null, emp, gam = self._setup()
+        p = CalcP.combine_pvalues(obs, null, emp, gam, "hybrid")
+        inside = obs <= null.max()
+        np.testing.assert_allclose(p[inside], emp[inside])
+
+    def test_hybrid_beyond_null_uses_gamma_capped_at_floor(self):
+        obs, null, emp, gam = self._setup()
+        p = CalcP.combine_pvalues(obs, null, emp, gam, "hybrid")
+        floor = 1 / (len(null) + 1)
+        assert p[3] == pytest.approx(floor)  # gamma 5e-3 > floor -> capped
+        assert p[4] == pytest.approx(1e-7)  # resolved below the floor
+        order = np.argsort(obs)
+        assert np.all(np.diff(p[order]) <= 0)  # monotone in tau
+
+    def test_unknown_method_raises(self):
+        obs, null, emp, gam = self._setup()
+        with pytest.raises(ValueError):
+            CalcP.combine_pvalues(obs, null, emp, gam, "fisher")
+
+
+def test_empP_matches_bruteforce():
+    rng = np.random.default_rng(1)
+    null = rng.normal(size=500)
+    obs = np.r_[rng.normal(size=50), np.nan, null[:5]]
+    brute = (np.sum(null[None, :] >= obs[:, None], axis=1) + 1) / (len(null) + 1)
+    np.testing.assert_allclose(CalcP.empP(obs, null), brute)

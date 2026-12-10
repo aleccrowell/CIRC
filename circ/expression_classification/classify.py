@@ -66,6 +66,13 @@ class Classifier:
         Seed for BooteJTK bootstrap draws, NA imputation and the null
         simulation, making runs reproducible.  ``None`` (default) draws fresh
         randomness each run.
+    pvalue_method : str
+        How CalcP turns the empirical and gamma-fit p-values into the reported
+        p-value: ``"hybrid"`` (default), ``"empirical"``, ``"gamma"`` or
+        ``"legacy-min"`` (original BooteJTK behaviour).
+    null_size : int or None
+        White-noise genes in the cached null distribution.  ``None`` uses
+        ``circ.rhythmicity.pipeline.DEFAULT_NULL_SIZE`` (10000).
     """
 
     def __init__(
@@ -77,6 +84,8 @@ class Classifier:
         size: int = 50,
         workers: int = 1,
         seed: int | None = None,
+        pvalue_method: str = "hybrid",
+        null_size: int | None = None,
     ) -> None:
         from circ.io import average_duplicate_ids, read_expression
 
@@ -95,6 +104,8 @@ class Classifier:
         # Seed for BooteJTK bootstraps, NA imputation and the null simulation;
         # None = fresh randomness each run.
         self.seed = seed
+        self.pvalue_method = pvalue_method
+        self.null_size = null_size
         self.pirs_scores: pd.DataFrame | None = None
         self.rhythm_results: pd.DataFrame | None = None
         self.echo_results: pd.DataFrame | None = None
@@ -191,6 +202,8 @@ class Classifier:
                 workers=self.workers,
                 basic=basic,
                 seed=self.seed,
+                pvalue_method=self.pvalue_method,
+                null_size=self.null_size,
             )
 
             _pipeline_main(args)
@@ -462,6 +475,8 @@ def _make_pipeline_args(
     workers: int,
     basic: bool,
     seed: int | None = None,
+    pvalue_method: str = "hybrid",
+    null_size: int | None = None,
 ) -> types.SimpleNamespace:
     """Build the argparse-compatible namespace that pipeline.main() expects."""
     return types.SimpleNamespace(
@@ -493,4 +508,6 @@ def _make_pipeline_args(
         fit=False,
         null="DEFAULT",
         seed=seed,
+        pvalue_method=pvalue_method,
+        null_size=null_size,
     )
