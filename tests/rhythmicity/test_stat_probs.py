@@ -302,3 +302,30 @@ class TestGetStatProbs:
             self.dorder, self.HEADER, self.triples, self.dref, self.ref_ranks, 50
         )
         assert sum(d_tau.values()) == pytest.approx(1.0, abs=1e-6)
+
+
+class TestCircMeanStd:
+    # #113: phase summaries must use the actual period, not a fixed 24 h.
+    def test_matches_scipy_for_24h(self):
+        from scipy.stats import circmean, circstd
+
+        from circ.rhythmicity.get_stat_probs import _circ_mean_std
+
+        t = np.array([22.0, 23.0, 1.0, 2.0, 0.5])
+        m, s = _circ_mean_std(t, np.full(t.size, 24.0))
+        assert m == pytest.approx(circmean(t, high=24, low=0))
+        assert s == pytest.approx(circstd(t, high=24, low=0))
+
+    def test_non_24h_period_wraps_at_period(self):
+        from circ.rhythmicity.get_stat_probs import _circ_mean_std
+
+        # Phases 11 and 1 on a 12 h circle straddle 0: mean is 0, not 6.
+        m, _ = _circ_mean_std(np.array([11.0, 1.0]), np.array([12.0, 12.0]))
+        assert min(m, 12 - m) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_arbfit_poly_numpy2():
+    from circ.rhythmicity.arbfit import poly
+
+    x = np.array([0.0, 1.0, 2.0])
+    np.testing.assert_allclose(poly(x, [1.0, 2.0, 3.0], 2), 1 + 2 * x + 3 * x**2)

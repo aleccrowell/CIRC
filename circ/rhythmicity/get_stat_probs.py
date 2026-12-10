@@ -2,8 +2,6 @@ from scipy.stats import kendalltau as kt
 
 # Clip tau before arctanh to avoid ±inf at the boundary of (-1, 1)
 _TAU_CLIP = 0.99
-from scipy.stats import circmean as sscircmean
-from scipy.stats import circstd as sscircstd
 from scipy.stats import rankdata as _rankdata
 import numpy as np
 
@@ -45,6 +43,23 @@ if _NUMBA:
             denom = nx * ny_i
             taus[i] = (c - d) / (denom**0.5) if denom > 0 else 0.0
         return taus
+
+
+def _circ_mean_std(times, periods):
+    """Circular mean and SD of *times*, each on a circle of its own *period*.
+
+    Returned in hours of the mean period; equals scipy's circmean/circstd with
+    high=period when all periods agree (e.g. 24).
+    """
+    times = np.asarray(times, dtype=float)
+    periods = np.asarray(periods, dtype=float)
+    ang = 2.0 * np.pi * times / periods
+    C, S = np.mean(np.cos(ang)), np.mean(np.sin(ang))
+    p_bar = float(np.mean(periods))
+    mean = (np.arctan2(S, C) / (2.0 * np.pi) * p_bar) % p_bar
+    R = min(np.hypot(C, S), 1.0)
+    std = np.sqrt(-2.0 * np.log(R)) * p_bar / (2.0 * np.pi) if R > 0 else np.inf
+    return float(mean), float(std)
 
 
 def _batch_tau_numpy(kkey_arr, ref_ranks):
@@ -121,10 +136,9 @@ def get_stat_probs(dorder, new_header, triples, dref, ref_ranks, size):
     s_tau = np.std(rs[:, 0])
     m_per = np.mean(rs[:, 2])
     s_per = np.std(rs[:, 2])
-    m_ph = sscircmean(rs[:, 3], high=24, low=0)
-    s_ph = sscircstd(rs[:, 3], high=24, low=0)
-    m_na = sscircmean(rs[:, 4], high=24, low=0)
-    s_na = sscircstd(rs[:, 4], high=24, low=0)
+    # Phases live on a circle of length = the period of each draw, not 24 h.
+    m_ph, s_ph = _circ_mean_std(rs[:, 3], rs[:, 2])
+    m_na, s_na = _circ_mean_std(rs[:, 4], rs[:, 2])
     return (
         [m_per, s_per, m_ph, s_ph, m_na, s_na],
         [m_tau, s_tau],

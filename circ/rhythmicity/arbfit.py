@@ -74,9 +74,9 @@ def poly(x, p, n):
     >>> Sum[n=0,n=N] p[n]*x**n
     """
     y = 0
-    for i in np.arange(n + 1, dtype="float64"):
+    for i in range(n + 1):  # integer index: numpy 2 rejects float indices
         try:
-            y += np.power(x, i) * p[i]
+            y += np.power(x, float(i)) * p[i]
         except FloatingPointError:
             print(y)
     return y
