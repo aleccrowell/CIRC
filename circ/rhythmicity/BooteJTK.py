@@ -588,7 +588,8 @@ def get_series_data(d_data_master, id_list):
             two = (
                 1.0 / N * np.sum([dataset[2][i] * dataset[0][i] for i in range(length)])
             ) ** 2
-            std = np.sqrt(one + two)
+            # Pooled SD = sqrt(E[x^2] - E[x]^2); clip float round-off below 0.
+            std = np.sqrt(max(one - two, 0.0))
             m = 1.0 / N * np.sum([dataset[2][i] * dataset[0][i] for i in range(length)])
             d_data[key] = [m, std, N]
     return d_data
@@ -607,13 +608,24 @@ def eBayes(d_data, D_null={}):
         tetragamma = lambda x: polygamma(2, x)
 
         def solve_trigamma(x):
-            """To solve trigamma(y)=x, x>0"""
-            y0 = 0.5 + 1.0 / x
-            d = 1000000.0
-            y = y0
-            while -d / y > 1e-8:
-                d = trigamma(y) * (1 - trigamma(y) / x) / tetragamma(y)
+            """Solve trigamma(y) = x for x > 0 (Newton, as in limma).
+
+            Returns inf for x <= 0: no evidence of extra variance, so the
+            prior degrees of freedom are infinite (full shrinkage).
+            """
+            if not np.isfinite(x) or x <= 0:
+                return np.inf
+            if x > 1e7:
+                return 1.0 / np.sqrt(x)
+            if x < 1e-6:
+                return 1.0 / x
+            y = 0.5 + 1.0 / x
+            for _ in range(50):
+                tri = trigamma(y)
+                d = tri * (1 - tri / x) / tetragamma(y)
                 y = y + d
+                if -d / y < 1e-8:
+                    break
             return y
 
         if D_null != {}:
@@ -635,7 +647,11 @@ def eBayes(d_data, D_null={}):
         d0 = 2.0 * solve_trigamma(
             np.nanmean((e - emean) ** 2 * G / (G - 1) - trigamma(dg2 / 2))
         )
-        s0 = np.sqrt(np.exp(emean + digamma(d0 / 2) - np.log(d0 / 2.0)))
+        if np.isinf(d0):
+            # digamma(d/2) - log(d/2) -> 0 as d -> inf
+            s0 = np.sqrt(np.exp(emean))
+        else:
+            s0 = np.sqrt(np.exp(emean + digamma(d0 / 2) - np.log(d0 / 2.0)))
 
         # print d0,s0
         return d0, s0
@@ -648,7 +664,12 @@ def eBayes(d_data, D_null={}):
     for key in d_data:
         s_arr = np.array(d_data[key][1], dtype=float)
         d_arr = np.array(d_data[key][2], dtype=float)
-        d_data[key][1] = list(np.sqrt((d0 * s0**2 + d_arr * s_arr**2) / (d0 + d_arr)))
+        if np.isinf(d0):
+            d_data[key][1] = [s0] * len(s_arr)
+        else:
+            d_data[key][1] = list(
+                np.sqrt((d0 * s0**2 + d_arr * s_arr**2) / (d0 + d_arr))
+            )
         d_data[key][2] = [1] * len(s_arr)
     return d_data
 
@@ -685,6 +706,17 @@ def dict_order_probs(ms, sds, ns, size=100):
     sds = [sd if is_number(sd) else np.nanmean(sds) for sd in sds]
     ms_arr = np.array(ms, dtype=float)
     sds_arr = np.array(sds, dtype=float)
+    # A time point with every replicate missing has a NaN mean; NaN draws would
+    # crash int() on the ranks below. Treat it as uninformative: centre it on
+    # the gene's mean with the gene's typical SD.
+    miss = ~np.isfinite(ms_arr)
+    if miss.any():
+        fill_m = np.nanmean(ms_arr) if (~miss).any() else 0.0
+        ms_arr[miss] = fill_m
+    bad_sd = ~np.isfinite(sds_arr)
+    if bad_sd.any():
+        ok = sds_arr[~bad_sd]
+        sds_arr[bad_sd] = np.mean(ok) if ok.size else 1.0
     s3 = np.random.normal(ms_arr, sds_arr, size=(size, len(ms_arr)))
     d = {}
     for r in rankdata(s3, axis=1):
