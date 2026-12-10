@@ -46,6 +46,7 @@ _NULL_CACHE_DIR = Path.home() / ".cache" / "circ" / "null_cache"
 # reused. 2: limma eBayes d0=Inf fix (#100) and BooteJTK eBayes fixes (#101-103).
 # 3: sample SD with n-1 df in the --basic path (#102).
 _NULL_CACHE_VERSION = 3
+DEFAULT_NULL_SIZE = 10000
 
 
 def _null_cache_key(
@@ -60,6 +61,7 @@ def _null_cache_key(
     vash,
     noreps,
     noreps_inputs=(),
+    null_size=DEFAULT_NULL_SIZE,
 ):
     """Return a hex digest that uniquely identifies a null distribution configuration.
 
@@ -87,6 +89,7 @@ def _null_cache_key(
             "noreps": bool(noreps),
             "noreps_inputs": [_read(p) for p in noreps_inputs] if noreps else [],
             "version": _NULL_CACHE_VERSION,
+            "null_size": int(null_size),
         },
         sort_keys=True,
     )
@@ -251,6 +254,7 @@ def main(args):
         args.vash,
         args.noreps,
         noreps_inputs=(fn, args.jtk) if args.noreps else (),
+        null_size=int(getattr(args, "null_size", None) or DEFAULT_NULL_SIZE),
     )
     fn_null_out = _load_null_cache(null_key)
 
@@ -259,9 +263,8 @@ def main(args):
             f"Null distribution cache hit (key={null_key[:8]}...) — skipping null BooteJTK run."
         )
     else:
-        fn_null = fn.replace(".txt", "_NULL1000.txt")
-
-        sims = 1000
+        sims = int(getattr(args, "null_size", None) or DEFAULT_NULL_SIZE)
+        fn_null = fn.replace(".txt", f"_NULL{sims}.txt")
         null_rng = _seeded_rng(getattr(args, "seed", None), 1)
         with open(fn_null, "w") as g:
             g.write("\t".join(["#"] + header) + "\n")
@@ -378,6 +381,16 @@ def __create_parser__():
     )
 
     analysis = p.add_argument_group(title="JTK_CYCLE analysis options")
+    CalcP.add_pvalue_method_argument(analysis)
+    analysis.add_argument(
+        "--null-size",
+        dest="null_size",
+        type=int,
+        metavar="N",
+        default=DEFAULT_NULL_SIZE,
+        help="White-noise genes in the null distribution. Computed once per "
+        "design and cached; larger nulls resolve smaller empirical p-values.",
+    )
 
     analysis.add_argument(
         "-f",
