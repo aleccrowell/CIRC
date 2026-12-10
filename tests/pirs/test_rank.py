@@ -497,3 +497,38 @@ class TestPirsScoreFormula:
         tpoints = np.array([2.0, 4.0, 6.0, 8.0])
         x_fine = np.arange(min(tpoints), max(tpoints) + 0.1, 0.1)
         assert x_fine.max() >= max(tpoints) - 1e-9
+
+
+class TestFineGrid:
+    # #89: the grid must end exactly at max(tpoints) for every design.
+    def test_endpoints_exact(self):
+        from circ.pirs.rank import _fine_grid
+
+        for lo in range(0, 60, 2):
+            for hi in range(lo + 2, 200, 2):
+                g = _fine_grid([lo, hi])
+                assert g[0] == lo and g[-1] == hi
+                assert g.max() <= hi
+
+    def test_known_overshoot_case(self):
+        from circ.pirs.rank import _fine_grid
+
+        g = _fine_grid(np.array([4, 8, 12, 16]))
+        assert g[-1] == 16.0
+        assert len(g) == 121
+
+
+def test_rsd_bias_correction_uses_sample_count(tmp_path):
+    # #90: correction factor is 1 + 1/(4n) with n = samples, not genes.
+    from circ.pirs.rank import rsd_ranker
+
+    cols = ["ZT00_1", "ZT04_1", "ZT08_1", "ZT12_1"]
+    df = pd.DataFrame(
+        np.arange(1, 1 + 3 * 4, dtype=float).reshape(3, 4) ** 1.5,
+        columns=cols,
+        index=pd.Index(["a", "b", "c"], name="#"),
+    )
+    scores = rsd_ranker(df).calculate_scores()
+    v = df.values
+    expected = (1 + 1 / 16) * v.std(axis=1) / np.abs(v.mean(axis=1))
+    np.testing.assert_allclose(scores.loc[df.index, "score"].values, expected)
