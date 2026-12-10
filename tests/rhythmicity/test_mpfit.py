@@ -74,3 +74,34 @@ def test_calcp_gammafit_runs_with_negative_loc():
     params, perror, pcerror = CalcP.GammaFit(keys, intvalues, yerr, p0, limit)
     assert np.all(np.isfinite(pcerror))
     assert np.any(np.asarray(perror) > 0)
+
+
+def test_user_abort_status_is_reported():
+    # #108: a negative status from fcn during the Jacobian must be returned.
+    calls = {"n": 0}
+
+    def f(p, fjac=None, x=None, y=None, err=None):
+        calls["n"] += 1
+        status = -7 if calls["n"] > 1 else 0
+        return [status, (y - p[0] * x) / err]
+
+    x = np.linspace(0, 1, 10)
+    m = mpfit(f, [1.0], functkw={"x": x, "y": 2 * x, "err": np.ones_like(x)}, quiet=1)
+    assert m.status == -7
+
+
+def test_pegged_lower_bound_fit_matches_bounded_least_squares():
+    # #108: pegged-parameter step clipping; true optimum lies below the bound.
+    from scipy.optimize import lsq_linear
+
+    rng = np.random.default_rng(3)
+    x = np.linspace(0, 5, 25)
+    y = -0.5 * x + 2.0 + rng.normal(0, 0.1, x.size)
+    parinfo = [{"limited": [1, 0], "limits": [0.0, 0.0]}, {}]
+    m = mpfit(
+        _resid(lambda x, p: p[0] * x + p[1]), [1.0, 0.0], parinfo=parinfo,
+        functkw={"x": x, "y": y, "err": np.ones_like(x)}, quiet=1,
+    )
+    ref = lsq_linear(np.column_stack([x, np.ones_like(x)]), y, bounds=([0, -np.inf], [np.inf, np.inf]))
+    assert m.status > 0
+    np.testing.assert_allclose(m.params, ref.x, atol=1e-5)
