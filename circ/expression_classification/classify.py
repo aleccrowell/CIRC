@@ -262,8 +262,10 @@ class Classifier:
             Genes whose PIRS score falls at or below this percentile of all
             scored genes are considered *stable* (default 50).
         slope_pval_threshold : float
-            Maximum ``slope_pval`` for a gene to be called *sloped* (default
-            0.05).  Only applied when ``slope_pval`` is present.
+            Maximum BH-corrected slope p-value (``slope_pval_bh``) for a gene
+            to be called *sloped* (default 0.05).  Only applied when slope
+            p-values are present; falls back to raw ``slope_pval`` if the BH
+            column is missing.
         tau_threshold : float
             Minimum ``TauMean`` required to call a gene rhythmic (default 0.5).
         emp_p_threshold : float
@@ -354,7 +356,12 @@ class Classifier:
             rhythmic = rhythmic & (result["emp_p"] <= emp_p_threshold)
 
         if "slope_pval" in result.columns:
-            sloped = result["slope_pval"] <= slope_pval_threshold
+            # BH-corrected, like the GammaBH rhythmicity test above (#109);
+            # the raw p-value is only a fallback for frames without it.
+            slope_col = (
+                "slope_pval_bh" if "slope_pval_bh" in result.columns else "slope_pval"
+            )
+            sloped = result[slope_col] <= slope_pval_threshold
             result["label"] = [
                 _LABEL_MAP_SLOPE.get((bool(s), bool(sl), bool(r)), "unclassified")
                 for s, sl, r in zip(stable, sloped, rhythmic)

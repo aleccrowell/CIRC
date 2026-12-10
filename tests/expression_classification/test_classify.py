@@ -546,3 +546,28 @@ class TestBootjtkHandoff:
         clf.run_bootjtk()
         out = clf.classify()
         assert len(out) == len(awkward_frame)
+
+
+def test_linear_call_uses_bh_slope_pvalue():
+    # #109: 'linear' is decided on slope_pval_bh, like rhythmicity on GammaBH.
+    idx = ["raw_only", "bh_sig"]
+    src = pd.DataFrame(
+        np.arange(1, 1 + 2 * 4, dtype=float).reshape(2, 4),
+        index=idx,
+        columns=["ZT00_1", "ZT06_1", "ZT12_1", "ZT18_1"],
+    )
+    clf = Classifier(src)
+    clf.pirs_scores = pd.DataFrame(
+        {
+            "score": [5.0, 5.0],  # both non-stable
+            "slope_pval": [0.01, 0.001],
+            "slope_pval_bh": [0.30, 0.01],
+        },
+        index=idx,
+    )
+    clf.rhythm_results = pd.DataFrame(
+        {"TauMean": [0.1, 0.1], "GammaBH": [0.9, 0.9]}, index=idx
+    )
+    labels = clf.classify(slope_pval_threshold=0.05)["label"]
+    assert labels["raw_only"] != "linear"
+    assert labels["bh_sig"] == "linear"
