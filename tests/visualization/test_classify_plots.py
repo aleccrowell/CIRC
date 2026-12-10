@@ -550,3 +550,28 @@ class TestThreeDigitTimepoints:
         ax = expression_heatmap(three_digit_expr, minimal_clf)
         assert isinstance(ax, matplotlib.axes.Axes)
         assert len(ax.images) >= 1
+
+
+# ---------------------------------------------------------------------------
+# #111: all-NaN PIRS scores (a frame the classifier deliberately produces)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "fn",
+    [pirs_vs_tau, volcano, pirs_score_distribution, classification_summary],
+)
+def test_static_plots_tolerate_all_nan_pirs(fn, full_clf):
+    df = full_clf.assign(pirs_score=np.nan)
+    fn(df)
+
+
+def test_threshold_sensitivity_and_top_candidates_tolerate_all_nan_pirs(full_clf):
+    from circ.visualization.classify import (
+        threshold_sensitivity,
+        top_constitutive_candidates,
+    )
+
+    df = full_clf.assign(pirs_score=np.nan)
+    threshold_sensitivity(df)
+    top_constitutive_candidates(df)

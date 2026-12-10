@@ -506,3 +506,24 @@ class TestInteractiveExpressionHeatmap:
     def test_custom_title(self, expr_df, clf_df):
         fig = iviz_expression_heatmap(expr_df, clf_df, title="My title")
         assert fig.layout.title.text == "My title"
+
+
+# #111: all-NaN PIRS scores must not crash the interactive plots.
+@pytest.mark.parametrize(
+    "fn", [pirs_vs_tau, volcano, pirs_score_distribution, classification_summary]
+)
+def test_interactive_plots_tolerate_all_nan_pirs(fn, clf_df):
+    fig = fn(clf_df.assign(pirs_score=np.nan))
+    assert isinstance(fig, go.Figure)
+
+
+def test_summary_phase_wheel_matches_standalone_orientation(clf_df):
+    # #110: the summary's polar panel used Plotly's default (0° east, CCW).
+    summary = classification_summary(clf_df)
+    standalone = phase_wheel(clf_df)
+    polar_keys = [k for k in summary.layout.to_plotly_json() if k.startswith("polar")]
+    assert polar_keys
+    for k in polar_keys:
+        ax = summary.layout[k].angularaxis
+        assert ax.direction == standalone.layout.polar.angularaxis.direction == "clockwise"
+        assert ax.rotation == standalone.layout.polar.angularaxis.rotation == 90

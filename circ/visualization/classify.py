@@ -81,6 +81,19 @@ def _zt_timepoints(expression):
     return cols, tp, np.sort(np.unique(tp))
 
 
+def _nan_percentile(values, q):
+    """``np.percentile`` over the finite values; NaN (per q) when there are none.
+
+    The classifier can return frames where no gene has a PIRS score (#47);
+    plain ``np.percentile`` raises IndexError on the empty array.
+    """
+    arr = np.asarray(values, dtype=float).ravel()
+    arr = arr[np.isfinite(arr)]
+    if arr.size == 0:
+        return np.full(np.shape(q), np.nan) if np.ndim(q) else np.nan
+    return np.percentile(arr, q)
+
+
 def _clip_axes_to_data(ax, x_series, y_series, x_pct=(1, 99), y_pct=(0, 99)):
     """Set axis limits to data percentiles so outliers don't compress the view."""
     x = x_series.dropna()
@@ -170,7 +183,7 @@ def pirs_vs_tau(
     """
     ax = _ax(ax)
     df = classifications.dropna(subset=["pirs_score", "tau_mean"])
-    pirs_cut = np.percentile(df["pirs_score"], pirs_percentile)
+    pirs_cut = _nan_percentile(df["pirs_score"], pirs_percentile)
 
     _scatter_by_label(df, "pirs_score", "tau_mean", ax)
 
@@ -235,7 +248,7 @@ def volcano(
     ax = _ax(ax)
     df = classifications.dropna(subset=["pirs_score", "emp_p"])
     df = df.assign(neg_log_emp_p=_safe_neglog10(df["emp_p"]))
-    pirs_cut = np.percentile(df["pirs_score"], pirs_percentile)
+    pirs_cut = _nan_percentile(df["pirs_score"], pirs_percentile)
 
     _scatter_by_label(df, "pirs_score", "neg_log_emp_p", ax)
 
@@ -294,7 +307,7 @@ def pirs_score_distribution(
     """
     ax = _ax(ax)
     all_scores = classifications["pirs_score"].dropna()
-    pirs_cut = np.percentile(all_scores, pirs_percentile)
+    pirs_cut = _nan_percentile(all_scores, pirs_percentile)
     for lbl in _LABEL_ORDER:
         sub = classifications[classifications["label"] == lbl]["pirs_score"].dropna()
         if len(sub) >= 3:
@@ -317,9 +330,9 @@ def pirs_score_distribution(
     )
     # Clip x-axis: always start at 0 and end at the 95th percentile so the
     # constitutive spike and the label separation are both visible.
-    hi = np.percentile(all_scores, 95)
-    margin = max(hi * 0.05, 0.05)
-    ax.set_xlim(0, hi + margin)
+    hi = _nan_percentile(all_scores, 95)
+    if np.isfinite(hi):
+        ax.set_xlim(0, hi + max(hi * 0.05, 0.05))
     ax.set_xlabel("PIRS score")
     ax.set_ylabel("Density")
     ax.set_title(title)
@@ -480,7 +493,7 @@ def slope_pval_scatter(
     ax = _ax(ax)
     df = classifications.dropna(subset=["pirs_score", p_col])
     df = df.assign(neg_log_slope=_safe_neglog10(df[p_col]))
-    pirs_cut = np.percentile(df["pirs_score"], pirs_percentile)
+    pirs_cut = _nan_percentile(df["pirs_score"], pirs_percentile)
 
     _scatter_by_label(df, "pirs_score", "neg_log_slope", ax)
 
@@ -857,7 +870,7 @@ def top_constitutive_candidates(
     top = df.nsmallest(n_top, "pirs_score")
 
     all_scores = classifications["pirs_score"].dropna()
-    pirs_cut = np.percentile(all_scores, pirs_percentile)
+    pirs_cut = _nan_percentile(all_scores, pirs_percentile)
 
     p_col = "pval_bh" if _has(df, "pval_bh") else "pval" if _has(df, "pval") else None
     sp_col = (
@@ -1506,7 +1519,7 @@ def threshold_sensitivity(
     """
     ax = _ax(ax)
     all_scores = classifications["pirs_score"].dropna()
-    pirs_cut = np.percentile(all_scores, pirs_percentile)
+    pirs_cut = _nan_percentile(all_scores, pirs_percentile)
 
     for lbl in _LABEL_ORDER:
         sub = classifications[classifications["label"] == lbl]["pirs_score"].dropna()
@@ -1532,9 +1545,10 @@ def threshold_sensitivity(
         label=f"p{int(pirs_percentile)} cut",
     )
 
-    lo, hi = np.percentile(all_scores, [1, 99])
-    margin = max((hi - lo) * 0.05, 0.05)
-    ax.set_xlim(lo - margin, hi + margin)
+    lo, hi = _nan_percentile(all_scores, [1, 99])
+    if np.isfinite(lo) and np.isfinite(hi):
+        margin = max((hi - lo) * 0.05, 0.05)
+        ax.set_xlim(lo - margin, hi + margin)
     ax.set_ylim(0, 1.05)
     ax.set_xlabel("PIRS score")
     ax.set_ylabel("Cumulative fraction")
