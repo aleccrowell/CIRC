@@ -144,7 +144,7 @@ def _posterior_sd(sd_pre, dfs, d0, s0):
 # ---------------------------------------------------------------------------
 
 
-def run_vooma_ebayes(df_wide, period, rnaseq=False):
+def run_vooma_ebayes(df_wide, period, rnaseq=False, rng=None):
     """
     Python equivalent of ``Limma_voom_core.R``.
 
@@ -182,7 +182,7 @@ def run_vooma_ebayes(df_wide, period, rnaseq=False):
     )
 
 
-def _impute_na(df):
+def _impute_na(df, rng=None):
     """
     Impute missing values before variance estimation.
 
@@ -216,7 +216,7 @@ def _impute_na(df):
     finite_row_sds = row_sds[np.isfinite(row_sds)]
     med_sd = float(np.nanmedian(finite_row_sds)) if len(finite_row_sds) > 0 else 1.0
 
-    rng = np.random.default_rng()
+    rng = np.random.default_rng() if rng is None else rng
     for i in range(vals.shape[0]):
         row = vals[i]
         if np.all(np.isnan(row)):
@@ -231,7 +231,7 @@ def _impute_na(df):
     return pd.DataFrame(vals, index=df.index, columns=df.columns)
 
 
-def run_vooma_vash(df_wide, period, rnaseq=False):
+def run_vooma_vash(df_wide, period, rnaseq=False, rng=None):
     """
     Python equivalent of ``Limma_voom_vash_core.R``.
 
@@ -258,5 +258,5 @@ def run_vooma_vash(df_wide, period, rnaseq=False):
     for h in sorted(set(np.round(tx % period, 10))):
         mask = np.isclose(tx % period, h)
         if mask.sum() > 1:
-            df_imp.iloc[:, mask] = _impute_na(df_wide.iloc[:, mask])
+            df_imp.iloc[:, mask] = _impute_na(df_wide.iloc[:, mask], rng=rng)
     return run_vooma_ebayes(df_imp, period, rnaseq=rnaseq)

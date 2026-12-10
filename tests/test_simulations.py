@@ -291,3 +291,24 @@ class TestWriteProteomics:
         sim.write_proteomics(out_name=out)
         tc = pd.read_csv(out + "_true_classes.txt", sep="\t", index_col=0)
         assert len(tc) == nrows
+
+
+def test_simulate_does_not_reset_global_rng():
+    # #113: rseed seeds a private generator; the caller's global state is untouched.
+    import random
+
+    import numpy as np
+
+    from circ.simulations import simulate
+
+    np.random.seed(123)
+    random.seed(123)
+    expected_np = np.random.random()
+    expected_py = random.random()
+    np.random.seed(123)
+    random.seed(123)
+    a = simulate(tpoints=4, nrows=10, nreps=2, rseed=5)
+    assert np.random.random() == expected_np
+    assert random.random() == expected_py
+    b = simulate(tpoints=4, nrows=10, nreps=2, rseed=5)
+    assert (a.sim == b.sim).all()

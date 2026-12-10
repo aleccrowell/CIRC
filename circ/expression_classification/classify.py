@@ -62,6 +62,10 @@ class Classifier:
         Bootstrap iterations per gene in BooteJTK (default 50).
     workers : int
         Parallel worker processes for BooteJTK.  0 = all CPUs (default 1).
+    seed : int or None
+        Seed for BooteJTK bootstrap draws, NA imputation and the null
+        simulation, making runs reproducible.  ``None`` (default) draws fresh
+        randomness each run.
     """
 
     def __init__(
@@ -72,6 +76,7 @@ class Classifier:
         reps: int = 2,
         size: int = 50,
         workers: int = 1,
+        seed: int | None = None,
     ) -> None:
         from circ.io import read_expression
 
@@ -85,6 +90,9 @@ class Classifier:
         self.reps = reps
         self.size = size
         self.workers = workers
+        # Seed for BooteJTK bootstraps, NA imputation and the null simulation;
+        # None = fresh randomness each run.
+        self.seed = seed
         self.pirs_scores: pd.DataFrame | None = None
         self.rhythm_results: pd.DataFrame | None = None
         self.echo_results: pd.DataFrame | None = None
@@ -180,6 +188,7 @@ class Classifier:
                 size=self.size,
                 workers=self.workers,
                 basic=basic,
+                seed=self.seed,
             )
 
             _pipeline_main(args)
@@ -443,6 +452,7 @@ def _make_pipeline_args(
     size: int,
     workers: int,
     basic: bool,
+    seed: int | None = None,
 ) -> types.SimpleNamespace:
     """Build the argparse-compatible namespace that pipeline.main() expects."""
     return types.SimpleNamespace(
@@ -473,4 +483,5 @@ def _make_pipeline_args(
         jtk="DEFAULT",
         fit=False,
         null="DEFAULT",
+        seed=seed,
     )

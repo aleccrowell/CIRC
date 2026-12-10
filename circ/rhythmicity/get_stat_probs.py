@@ -69,7 +69,7 @@ def rank_references(dref, triples):
     return ref_ranks
 
 
-def get_stat_probs(dorder, new_header, triples, dref, ref_ranks, size):
+def get_stat_probs(dorder, new_header, triples, dref, ref_ranks, size, rng=None):
     new_header_arr = np.array(new_header, dtype=float)
     periods = triples[:, 0]
     phases = triples[:, 1]
@@ -109,7 +109,7 @@ def get_stat_probs(dorder, new_header, triples, dref, ref_ranks, size):
             ]
         )
 
-        r = pick_best_match(res)
+        r = pick_best_match(res, rng=rng)
         d_taugene[r[0]] = d_taugene.get(r[0], 0) + dorder[kkey]
         d_pergene[r[2]] = d_pergene.get(r[2], 0) + dorder[kkey]
         d_phgene[r[3]] = d_phgene.get(r[3], 0) + dorder[kkey]
@@ -172,7 +172,7 @@ def periodic(x):
     return x
 
 
-def pick_best_match(res):
+def pick_best_match(res, rng=None):
     res = np.array(res)
     taus = res[:, 0]
     tau_mask = max(taus) == taus
@@ -191,7 +191,8 @@ def pick_best_match(res):
     if np.sum(diffmask) == 1:
         return res[int(np.argmax(diffmask))]
 
-    return res[np.random.randint(len(res))]
+    rng = np.random.default_rng() if rng is None else rng
+    return res[rng.integers(len(res))]
 
 
 def get_waveform_list(periods, phases, widths):

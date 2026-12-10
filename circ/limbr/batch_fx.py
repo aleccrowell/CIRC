@@ -140,7 +140,6 @@ class sva:
         """
         from circ.io import read_expression
 
-        np.random.seed(4574)
         self.data_type = str(data_type)
         self.raw_data = read_expression(source, data_type=data_type)
         self.designtype = str(design)

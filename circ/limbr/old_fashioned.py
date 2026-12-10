@@ -47,7 +47,6 @@ class old_fashioned:
 
         """
 
-        np.random.seed(4574)
         self.data_type = str(data_type)
         if self.data_type == "p":
             self.raw_data = pd.read_csv(filename, sep="\t").set_index(

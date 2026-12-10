@@ -85,8 +85,10 @@ class simulate:
         if pconst < 0:
             raise ValueError("pcirc + plin must be <= 1.0")
 
-        np.random.seed(rseed)
-        random.seed(rseed)
+        # Private generators: reproducible per rseed without resetting the
+        # caller's global numpy / random state (#113).
+        self._rng = np.random.default_rng(rseed)
+        self._pyrng = random.Random(rseed)
 
         self.tpoints = int(tpoints)
         self.nreps = int(nreps)
@@ -102,7 +104,7 @@ class simulate:
         n_cols = self.tpoints * self.nreps
 
         # Draw class labels
-        self.classes = np.random.choice(
+        self.classes = self._rng.choice(
             ["circadian", "linear", "constitutive"],
             size=self.nrows,
             p=[pcirc, plin, pconst],
@@ -115,23 +117,23 @@ class simulate:
         raw = np.empty((self.nrows, n_cols), dtype=float)
         for idx, cls in enumerate(self.classes):
             if cls == "circadian":
-                p = np.random.binomial(1, phase_prop)
+                p = self._rng.binomial(1, phase_prop)
                 reps = [
-                    np.sin(base + np.random.normal(0, phase_noise) + np.pi * p)
-                    + np.random.normal(0, amp_noise, self.tpoints)
+                    np.sin(base + self._rng.normal(0, phase_noise) + np.pi * p)
+                    + self._rng.normal(0, amp_noise, self.tpoints)
                     for _ in range(self.nreps)
                 ]
                 raw[idx] = [v for t in zip(*reps) for v in t]
             elif cls == "linear":
                 reps = [
-                    ramp + np.random.normal(0, amp_noise, self.tpoints)
+                    ramp + self._rng.normal(0, amp_noise, self.tpoints)
                     for _ in range(self.nreps)
                 ]
                 raw[idx] = [v for t in zip(*reps) for v in t]
             else:  # constitutive
                 # Mean of 1 keeps the row non-zero so the unit-SD scaling denominator
                 # is well-defined after scale() is applied.
-                raw[idx] = np.random.normal(1, amp_noise, n_cols)
+                raw[idx] = self._rng.normal(1, amp_noise, n_cols)
 
         self._raw = raw
         # Row-scale to unit standard deviation for expression analysis
@@ -141,19 +143,19 @@ class simulate:
         noisy = raw.copy()
         if n_batch_effects > 0:
             batch_vectors = [
-                np.random.normal(0.0, effect_size, n_cols)
+                self._rng.normal(0.0, effect_size, n_cols)
                 for _ in range(n_batch_effects)
             ]
-            hits = np.random.binomial(1, pbatch, (self.nrows, n_batch_effects))
+            hits = self._rng.binomial(1, pbatch, (self.nrows, n_batch_effects))
             for k, bv in enumerate(batch_vectors):
                 noisy += hits[:, k : k + 1] * bv
 
         # Missing data mask
         self.sim_miss = noisy.copy()
-        miss_rows = np.where(np.random.binomial(1, p_miss, self.nrows))[0]
+        miss_rows = np.where(self._rng.binomial(1, p_miss, self.nrows))[0]
         for i in miss_rows:
-            num_miss = min(np.random.poisson(lam_miss) + 1, n_cols)
-            cols_missing = np.random.choice(n_cols, size=num_miss, replace=False)
+            num_miss = min(self._rng.poisson(lam_miss) + 1, n_cols)
+            cols_missing = self._rng.choice(n_cols, size=num_miss, replace=False)
             self.sim_miss[i, cols_missing] = np.nan
 
     # ------------------------------------------------------------------
@@ -221,11 +223,11 @@ class simulate:
         - ``<out_name>_true_classes.txt``: class labels indexed by Protein.
         """
         peps = [
-            "".join(random.choices(string.ascii_uppercase, k=12))
+            "".join(self._pyrng.choices(string.ascii_uppercase, k=12))
             for _ in range(self.nrows)
         ]
         prots = [
-            "".join(random.choices(string.ascii_uppercase, k=12))
+            "".join(self._pyrng.choices(string.ascii_uppercase, k=12))
             for _ in range(self.nrows)
         ]
 
