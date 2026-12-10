@@ -575,3 +575,21 @@ def test_threshold_sensitivity_and_top_candidates_tolerate_all_nan_pirs(full_clf
     df = full_clf.assign(pirs_score=np.nan)
     threshold_sensitivity(df)
     top_constitutive_candidates(df)
+
+
+def test_static_scatter_keeps_most_significant_points(full_clf):
+    # #112: axis limits include every point (no 99th-percentile clip).
+    df = full_clf.copy()
+    df.loc[df.index[0], "emp_p"] = 1e-12
+    ax = volcano(df)
+    ymax = ax.get_ylim()[1]
+    assert ymax >= 12
+
+
+def test_summary_figure_closed_after_saving(full_clf, tmp_path):
+    # #112: saving releases the figure from pyplot.
+    before = len(plt.get_fignums())
+    fig = classification_summary(full_clf, outpath=str(tmp_path / "s.png"))
+    assert (tmp_path / "s.png").exists()
+    assert fig.number not in plt.get_fignums()
+    assert len(plt.get_fignums()) == before

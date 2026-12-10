@@ -527,3 +527,34 @@ def test_summary_phase_wheel_matches_standalone_orientation(clf_df):
         ax = summary.layout[k].angularaxis
         assert ax.direction == standalone.layout.polar.angularaxis.direction == "clockwise"
         assert ax.rotation == standalone.layout.polar.angularaxis.rotation == 90
+
+
+def test_heatmap_label_strip_aligned_with_rows(expr_df, clf_df):
+    # #110: label strip shares the reversed gene axis and its own x-axis.
+    fig = iviz_expression_heatmap(expr_df, clf_df)
+    heats = [t for t in fig.data if isinstance(t, go.Heatmap)]
+    main, strip = heats[0], heats[1]
+    assert list(strip.y) == list(main.y)
+    assert strip.xaxis == "x2" and (main.xaxis in (None, "x"))
+    assert fig.layout.yaxis.autorange == "reversed"
+    labels = clf_df.loc[list(strip.y), "label"].tolist()
+    assert [row[0] for row in strip.text] == labels
+
+
+def test_interactive_summary_has_static_panels(clf_df):
+    # #112: same panels as the static summary (slope scatter, ECDF).
+    fig = classification_summary(clf_df)
+    titles = [a.text for a in fig.layout.annotations]
+    assert "threshold_sensitivity" in titles
+    assert "slope_pval_scatter" in titles
+
+
+def test_inverted_task_hover_threshold_on_original_scale(clf_df, true_classes):
+    # #112: thresholds for lower-is-positive scores are shown un-negated.
+    fig = classification_pr(
+        clf_df, true_classes, score_col="pirs_score",
+        ground_truth_col="Const", invert_score=True,
+    )
+    th = np.array([c[0] for c in fig.data[0].customdata], dtype=float)
+    th = th[np.isfinite(th)]
+    assert (th >= 0).all()  # pirs_score is non-negative

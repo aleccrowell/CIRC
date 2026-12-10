@@ -7,6 +7,7 @@ called directly with pre-computed data.
 Metric-only functions (no matplotlib) live in ``circ.evaluation``.
 """
 
+import matplotlib.pyplot as plt
 import seaborn as sns
 from sklearn.metrics import (
     average_precision_score,
@@ -42,6 +43,7 @@ def pr_curve(curves, baseline=None, ax=None, outpath=None):
     -------
     matplotlib.axes.Axes
     """
+    created = ax is None
     ax = _ax(ax)
     palette = sns.color_palette("muted", n_colors=curves["method"].nunique())
     sns.lineplot(
@@ -66,6 +68,8 @@ def pr_curve(curves, baseline=None, ax=None, outpath=None):
     sns.despine(ax=ax)
     if outpath:
         ax.get_figure().savefig(outpath, dpi=150, bbox_inches="tight")
+        if created:  # our own figure: release it once saved
+            plt.close(ax.get_figure())
     return ax
 
 
@@ -85,6 +89,7 @@ def roc_curve_plot(merged_dict, ax=None, outpath=None):
     -------
     matplotlib.axes.Axes
     """
+    created = ax is None
     ax = _ax(ax)
     for tag, df in merged_dict.items():
         truth_col = "truth" if "truth" in df.columns else "Circadian"
@@ -104,6 +109,8 @@ def roc_curve_plot(merged_dict, ax=None, outpath=None):
     sns.despine(ax=ax)
     if outpath:
         ax.get_figure().savefig(outpath, dpi=150, bbox_inches="tight")
+        if created:  # our own figure: release it once saved
+            plt.close(ax.get_figure())
     return ax
 
 

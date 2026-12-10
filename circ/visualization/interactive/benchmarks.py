@@ -77,6 +77,8 @@ def classification_pr(
     precision, recall, thresholds = precision_recall_curve(
         merged[ground_truth_col].values, scores, pos_label=1
     )
+    if invert_score:
+        thresholds = -thresholds  # report thresholds on the original score scale
     baseline = merged[ground_truth_col].mean()
     ap = average_precision_score(merged[ground_truth_col].values, scores)
 
@@ -167,6 +169,8 @@ def classification_roc(
             continue
         scores = -merged[score_col].values if invert else merged[score_col].values
         fpr, tpr, thresholds = roc_curve(merged[truth_col].values, scores, pos_label=1)
+        if invert:
+            thresholds = -thresholds  # original score scale in the hover
         auc_val = auc(fpr, tpr)
         label = _TASK_NAMES.get((score_col, truth_col), f"{score_col} → {truth_col}")
 

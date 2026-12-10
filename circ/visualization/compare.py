@@ -341,4 +341,7 @@ def comparison_summary(comparison, outpath=None):
     fig.tight_layout(pad=1.5, h_pad=2.0, w_pad=1.5)
     if outpath:
         fig.savefig(outpath, dpi=150, bbox_inches="tight")
+        # Saved to disk: release it from pyplot so batch loops don't pile up
+        # open figures (the returned Figure is still usable).
+        plt.close(fig)
     return fig

@@ -94,16 +94,20 @@ def _nan_percentile(values, q):
     return np.percentile(arr, q)
 
 
-def _clip_axes_to_data(ax, x_series, y_series, x_pct=(1, 99), y_pct=(0, 99)):
-    """Set axis limits to data percentiles so outliers don't compress the view."""
-    x = x_series.dropna()
-    y = y_series.dropna()
+def _clip_axes_to_data(ax, x_series, y_series):
+    """Fit axis limits to the full data range plus a small margin.
+
+    Earlier versions clipped at the 99th percentile, which silently hid the
+    most significant genes (#112); every point is now kept in view.
+    """
+    x = x_series.replace([np.inf, -np.inf], np.nan).dropna()
+    y = y_series.replace([np.inf, -np.inf], np.nan).dropna()
     if len(x) >= 2:
-        xlo, xhi = np.percentile(x, x_pct)
+        xlo, xhi = float(x.min()), float(x.max())
         margin = max((xhi - xlo) * 0.05, 1e-6)
         ax.set_xlim(xlo - margin, xhi + margin)
     if len(y) >= 2:
-        ylo, yhi = np.percentile(y, y_pct)
+        ylo, yhi = float(y.min()), float(y.max())
         margin = max((yhi - ylo) * 0.05, 1e-6)
         ax.set_ylim(max(0.0, ylo - margin), yhi + margin)
 
@@ -205,7 +209,7 @@ def pirs_vs_tau(
     )
     # Clip x to 95th percentile to match pirs_score_distribution and avoid
     # high-PIRS outliers compressing the constitutive cluster at the left edge
-    _clip_axes_to_data(ax, df["pirs_score"], df["tau_mean"], x_pct=(0, 95))
+    _clip_axes_to_data(ax, df["pirs_score"], df["tau_mean"])
     ax.set_xlabel("PIRS score")
     ax.set_ylabel("TauMean")
     ax.set_title(title)
@@ -393,7 +397,7 @@ def tau_pval_scatter(
         label=f"FDR = {emp_p_threshold}",
     )
     # Always start tau from 0 so the threshold line is never at the left edge
-    _clip_axes_to_data(ax, df["tau_mean"], df["neg_log_emp_p"], x_pct=(0, 99))
+    _clip_axes_to_data(ax, df["tau_mean"], df["neg_log_emp_p"])
     ax.set_xlabel("TauMean")
     ax.set_ylabel("−log₁₀(GammaBH)")
     ax.set_title(title)
@@ -1097,6 +1101,9 @@ def classification_summary(
     fig.tight_layout(pad=1.5, h_pad=2.0, w_pad=1.5)
     if outpath:
         fig.savefig(outpath, dpi=150, bbox_inches="tight")
+        # Saved to disk: release it from pyplot so batch loops don't pile up
+        # open figures (the returned Figure is still usable).
+        plt.close(fig)
     return fig
 
 
