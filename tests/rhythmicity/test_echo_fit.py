@@ -277,3 +277,40 @@ class TestColumnNameEdgeCases:
         df = _make_oscillation_df(gamma_norm=0.0, zt_prefix="CT")
         result = EchoFitter(df).fit()
         assert len(result) == len(df)
+
+
+def _cosine_df(times, peak, period=24.0, growth=0.0, n_genes=3, seed=0):
+    rng = np.random.default_rng(seed)
+    t = np.asarray(times, dtype=float)
+    rows = {}
+    for g in range(n_genes):
+        y = (2.0 + growth * (t - t[0])) * np.cos(2 * np.pi * (t - peak) / period) + 5.0
+        rows[f"g{g}"] = {
+            f"ZT{int(tt):02d}_{r}": v + rng.normal(0, 0.01)
+            for tt, v in zip(t, y)
+            for r in (1, 2)
+        }
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def _circ_dist(a, b, period=24.0):
+    d = abs(a - b) % period
+    return min(d, period - d)
+
+
+def test_phase_correct_when_series_does_not_start_at_zero():
+    # #98: phase must be reported in original time, not offset by t_min.
+    df = _cosine_df(range(4, 28, 2), peak=8.0)
+    res = EchoFitter(df).fit()
+    assert res["echo_converged"].all()
+    for ph, per in zip(res["echo_phase"], res["echo_period"]):
+        assert _circ_dist(ph, 8.0, per) < 0.5
+
+
+def test_long_series_with_late_peak_converges():
+    # #99: phi0 for a late maximum in a ~48 h series used to violate the ±2π
+    # bounds, making curve_fit refuse to start (all-NaN, converged=False).
+    df = _cosine_df(range(0, 48, 2), peak=20.0, growth=0.05)
+    res = EchoFitter(df).fit()
+    assert res["echo_converged"].all()
+    assert res["echo_A"].notna().all()
