@@ -161,7 +161,17 @@ class Classifier:
         workdir = tempfile.mkdtemp(prefix="circ_classify_")
         try:
             fn_copy = os.path.join(workdir, "input.txt")
-            self._source.to_csv(fn_copy, sep="\t")
+            # BooteJTK's reader needs an explicit "NA" for missing values (it
+            # splits on whitespace, so empty fields shift columns) and a header
+            # cell of "#" or "ID".
+            # Gene IDs are replaced by opaque tokens for the round trip: stages
+            # inside the pipeline parse IDs with pandas, which turns "0001"
+            # into 1 and would never match the PIRS results in classify().
+            ids = list(self._source.index)
+            tokens = [f"circgene{i}" for i in range(len(ids))]
+            src = self._source.copy()
+            src.index = pd.Index(tokens)
+            src.to_csv(fn_copy, sep="\t", na_rep="NA", index_label="#")
 
             args = _make_pipeline_args(
                 filename=fn_copy,
@@ -181,7 +191,15 @@ class Classifier:
                     f"working directory: {workdir}"
                 )
             result_path = os.path.join(workdir, calcp_files[0])
-            self.rhythm_results = pd.read_csv(result_path, sep="\t", index_col="ID")
+            res = pd.read_csv(result_path, sep="\t", dtype={"ID": str})
+            res = res.set_index("ID")
+            lookup = dict(zip(tokens, ids))
+            res.index = pd.Index(
+                [lookup[g] for g in res.index],
+                name="ID",
+                dtype=self._source.index.dtype,
+            )
+            self.rhythm_results = res
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
