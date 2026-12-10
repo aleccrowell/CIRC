@@ -148,7 +148,6 @@ def _slope_permutation_worker(
 # ---------------------------------------------------------------------------
 
 
-
 def _fine_grid(tpoints, step: float = 0.1) -> np.ndarray:
     """Evenly spaced grid from min to max time inclusive, never overshooting.
 
@@ -157,6 +156,7 @@ def _fine_grid(tpoints, step: float = 0.1) -> np.ndarray:
     """
     lo, hi = float(min(tpoints)), float(max(tpoints))
     return np.linspace(lo, hi, int(round((hi - lo) / step)) + 1)
+
 
 class ranker:
     """Ranks and sorts expression profiles from most to least constitutive.
