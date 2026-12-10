@@ -102,10 +102,12 @@ def _fit_gene(args: tuple) -> tuple:
 
     Parameters
     ----------
-    args : (gene_id, t_norm, y_arr, t_span)
+    args : (gene_id, t_norm, y_arr, t_span[, t_min])
         t_norm : np.ndarray — normalised timepoints in [0, 1]
         y_arr  : np.ndarray — mean expression per timepoint (may contain NaN)
         t_span : float — total time span in original units (e.g. hours)
+        t_min  : float — first time point (default 0); phase is reported in
+                 original time, so the normalisation offset is added back
 
     Returns
     -------
@@ -114,7 +116,8 @@ def _fit_gene(args: tuple) -> tuple:
          tau, p_val, converged)
         All numeric values are NaN and converged=False on fitting failure.
     """
-    gene_id, t_norm, y_arr, t_span = args
+    gene_id, t_norm, y_arr, t_span = args[:4]
+    t_min = float(args[4]) if len(args) > 4 else 0.0
     _nan = (gene_id, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, False)
 
     mask = ~np.isnan(y_arr)
@@ -134,6 +137,9 @@ def _fit_gene(args: tuple) -> tuple:
     omega0 = 2.0 * np.pi * t_span / 24.0 if t_span > 0 else 2.0 * np.pi
     # Phase init: peak of expression → peak of cosine at that t_norm
     phi0 = float(-t_fit[int(np.argmax(y_fit))] * omega0)
+    # Wrap into (-π, π] so the start lies inside the ±2π phase bounds; for long
+    # series a late peak would otherwise give phi0 ≈ -12 and an infeasible x0.
+    phi0 = float(np.pi - (np.pi - phi0) % (2.0 * np.pi))
     x0 = [A0, 0.0, omega0, phi0, baseline0]
 
     # Omega bounds derived from period bounds and the actual data span
@@ -168,7 +174,7 @@ def _fit_gene(args: tuple) -> tuple:
             else float(2.0 * np.pi / omega_fit)
         )
         phase_hours = (
-            float((-phi_fit / omega_fit * t_span) % period_fit)
+            float((t_min - phi_fit / omega_fit * t_span) % period_fit)
             if t_span > 0
             else float((-phi_fit / omega_fit) % period_fit)
         )
@@ -234,6 +240,7 @@ class EchoFitter:
 
         t_raw = np.array(unique_times, dtype=float)
         t_min = t_raw[0]
+        self._t_min = float(t_min)
         t_span = float(t_raw[-1] - t_min) if len(t_raw) > 1 else 1.0
         t_norm = (t_raw - t_min) / t_span if t_span > 0 else t_raw.copy()
         return t_norm, t_span, means_df
@@ -265,7 +272,13 @@ class EchoFitter:
         t_arr = self._t_arr
         t_span = self._t_span
         gene_args = [
-            (gene_id, t_arr, self._y_means.loc[gene_id].values, t_span)
+            (
+                gene_id,
+                t_arr,
+                self._y_means.loc[gene_id].values,
+                t_span,
+                getattr(self, "_t_min", 0.0),
+            )
             for gene_id in self._y_means.index
         ]
 
