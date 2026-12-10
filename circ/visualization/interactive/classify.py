@@ -562,11 +562,14 @@ def expression_heatmap(
         ]
     ).T  # shape (n_genes, n_tp)
     gene_index = expression.index.tolist()
+    # Dict lookups: list.index() in loops was O(n^2) (7.7 s at 20k genes).
+    expr_pos = {g: i for i, g in enumerate(gene_index)}
 
     if classifications is not None:
         common = [g for g in gene_index if g in classifications.index]
         clf = classifications.loc[common]
-        mat_sub = tp_mat[[gene_index.index(g) for g in common], :]
+        mat_sub = tp_mat[[expr_pos[g] for g in common], :]
+        common_pos = {g: i for i, g in enumerate(common)}
         gene_index = common
 
         if labels is None:
@@ -589,7 +592,7 @@ def expression_heatmap(
             else:
                 genes = genes[:n]
 
-            idx_in_sub = [common.index(g) for g in genes]
+            idx_in_sub = [common_pos[g] for g in genes]
             sub = mat_sub[idx_in_sub, :]
             if len(sub) > 2:
                 order = leaves_list(linkage(sub, method=method))
@@ -598,14 +601,14 @@ def expression_heatmap(
             ordered_genes.extend(genes)
             gene_label_list.extend([lbl] * len(genes))
 
-        final_idx = [common.index(g) for g in ordered_genes]
+        final_idx = [common_pos[g] for g in ordered_genes]
         mat = mat_sub[final_idx, :]
     else:
         max_genes = n_per_label * len(_LABEL_ORDER)
         if len(gene_index) > max_genes:
             step = max(1, len(gene_index) // max_genes)
             gene_index = gene_index[::step][:max_genes]
-            tp_mat = tp_mat[[expression.index.tolist().index(g) for g in gene_index], :]
+            tp_mat = tp_mat[[expr_pos[g] for g in gene_index], :]
         if len(gene_index) > 2:
             order = leaves_list(linkage(tp_mat.astype(float), method=method))
             gene_index = [gene_index[i] for i in order]
@@ -653,29 +656,47 @@ def expression_heatmap(
         )
     )
 
-    # Label color annotation traces on the right y-axis (as a thin bar)
+    # Label strip: a one-column heatmap on its own x-axis that shares the
+    # gene (y) axis, so each colour block lines up with its rows and sits
+    # beside the data instead of over the first ZT column (#110).
     if gene_label_list is not None:
-        fig.update_layout(
-            yaxis2=dict(overlaying="y", side="right", showticklabels=False)
+        present = [l for l in (labels or []) if l in gene_label_list]
+        code = {l: k for k, l in enumerate(present)}
+        n = max(len(present), 1)
+        scale = []
+        for k, l in enumerate(present):
+            c = LABEL_COLORS.get(l, "#8C8C8C")
+            scale += [[k / n, c], [(k + 1) / n, c]]
+        fig.add_trace(
+            go.Heatmap(
+                z=[[code[l]] for l in gene_label_list],
+                x=["label"],
+                y=ordered_genes,
+                xaxis="x2",
+                colorscale=scale,
+                zmin=-0.5,
+                zmax=n - 0.5,
+                showscale=False,
+                text=[[l] for l in gene_label_list],
+                hovertemplate="%{y}<br>label: %{text}<extra></extra>",
+            )
         )
-        for lbl in labels or []:
-            idxs = [i for i, l in enumerate(gene_label_list) if l == lbl]
-            if not idxs:
-                continue
+        for l in present:  # legend entries
             fig.add_trace(
-                go.Bar(
-                    x=[0.5] * len(idxs),
-                    y=[ordered_genes[i] for i in idxs],
-                    orientation="h",
-                    name=lbl,
-                    marker_color=LABEL_COLORS.get(lbl, "#8C8C8C"),
-                    width=0.9,
-                    yaxis="y2",
+                go.Scatter(
+                    x=[None],
+                    y=[None],
+                    mode="markers",
+                    marker=dict(color=LABEL_COLORS.get(l, "#8C8C8C"), symbol="square"),
+                    name=l,
                     showlegend=True,
-                    hovertemplate=f"label: {lbl}<extra></extra>",
-                    visible=True,
                 )
             )
+        fig.update_layout(
+            xaxis=dict(domain=[0.0, 0.9]),
+            xaxis2=dict(domain=[0.92, 0.97], showticklabels=False, anchor="y"),
+        )
+        fig.data[0].colorbar.x = 1.0
 
     fig.update_layout(
         title=title,
@@ -743,8 +764,8 @@ def top_constitutive_candidates(
         if pval_sig and slope_ns:
             return _LC["constitutive"]
         if pval_sig:
-            return "#7BA7D4"
-        return "#B0C4DE"
+            return "#5BA3C9"
+        return "#A8CCE0"
 
     hover_texts = []
     for gene_id, row in top.iterrows():
@@ -983,16 +1004,23 @@ def classification_summary(
         _has(classifications, "slope_pval") or _has(classifications, "slope_pval_bh")
     ) and has_emp_p
 
+    has_slope = _has(classifications, "slope_pval") or _has(
+        classifications, "slope_pval_bh"
+    )
+    # Same panels, in the same order, as the static classification_summary.
     panel_names = [
         "label_distribution",
         "pirs_vs_tau",
         "pirs_score_distribution",
         "top_constitutive_candidates",
+        "threshold_sensitivity",
     ]
     if has_emp_p:
         panel_names += ["volcano", "tau_pval_scatter"]
     if has_pval:
         panel_names.append("pirs_pval_scatter")
+    if has_slope:
+        panel_names.append("slope_pval_scatter")
     if has_slope_emp:
         panel_names.append("slope_vs_rhythm")
     if has_phase:
@@ -1103,6 +1131,43 @@ def _add_panel(fig, name, df, row, col, polar_ref=None, **kw):
             row=row,
             col=col,
         )
+        # Top-to-bottom in _LABEL_ORDER, like the static panel.
+        fig.update_yaxes(
+            categoryorder="array",
+            categoryarray=list(reversed(present)),
+            row=row,
+            col=col,
+        )
+
+    elif name == "threshold_sensitivity":
+        all_sc = df["pirs_score"].dropna()
+        pirs_cut = float(_nan_percentile(all_sc, pp))
+        for lbl in _LABEL_ORDER:
+            sc = np.sort(df.loc[df["label"] == lbl, "pirs_score"].dropna().values)
+            if sc.size == 0:
+                continue
+            fig.add_trace(
+                go.Scatter(
+                    x=sc,
+                    y=np.arange(1, sc.size + 1) / sc.size,
+                    mode="lines",
+                    line=dict(color=LABEL_COLORS[lbl], shape="hv", width=1.5),
+                    name=lbl,
+                    showlegend=False,
+                    hovertemplate=f"{lbl}<br>PIRS %{{x:.3g}}: %{{y:.0%}}<extra></extra>",
+                ),
+                row=row,
+                col=col,
+            )
+        if np.isfinite(pirs_cut):
+            fig.add_vline(
+                x=pirs_cut,
+                line_dash="dash",
+                line_color="#333333",
+                opacity=0.7,
+                row=row,
+                col=col,
+            )
 
     elif name == "pirs_vs_tau":
         sub = df.dropna(subset=["pirs_score", "tau_mean"])
@@ -1315,7 +1380,7 @@ def _add_panel(fig, name, df, row, col, polar_ref=None, **kw):
             sn = sp_col2 is None or (_pd.notna(r[sp_col2]) and r[sp_col2] > 0.05)
             if ps and sn:
                 return LABEL_COLORS["constitutive"]
-            return "#7BA7D4" if ps else "#B0C4DE"
+            return "#5BA3C9" if ps else "#A8CCE0"
 
         colors2 = [_bc(r) for _, r in top.iterrows()]
         top_rev = top.iloc[::-1]
