@@ -17,6 +17,7 @@ import scipy.stats as ss
 import argparse
 from . import arbfit
 import pickle
+import warnings
 
 arbFit = arbfit.arbFit
 # import matplotlib.pyplot as plt
@@ -32,6 +33,10 @@ def main(args):
     fn_jtk = args.filename
     fn_pkl = args.null
     fit = args.fit
+    method = getattr(args, "pvalue_method", None) or DEFAULT_PVALUE_METHOD
+    # legacy-min reproduces published BooteJTK/eJTK, which used scipy's
+    # 3-parameter MLE; every other method uses the stable moment fit (#142).
+    gamma_fit = "mle" if method == "legacy-min" else "mom"
 
     # ser = pd.read_table(fn_ser,index_col=0)
     # NUM = ser.shape[1]
@@ -45,16 +50,25 @@ def main(args):
         if "boot" not in fn_pkl_core:
             taus = pd.read_table(fn_pkl)["Tau"]
 
-            keys, intvalues, yerr, p0, limit = prepare(taus)
+            keys, intvalues, yerr, p0, limit = prepare(taus, gamma_fit=gamma_fit)
         else:
             taus = pd.read_table(fn_pkl)["TauMean"]
-            keys, intvalues, yerr, p0, limit = prepare(taus)
+            keys, intvalues, yerr, p0, limit = prepare(taus, gamma_fit=gamma_fit)
         if fit:
             for _ in range(2):
                 params = GammaFit(keys, intvalues, yerr, p0, limit)
                 p0 = params[0]
         params = p0
     gd = ss.gamma(params[0], params[1], params[2])
+    fit_report = gamma_tail_check(gd, np.asarray(taus, dtype=float))
+    if not fit_report["ok"]:
+        warnings.warn(
+            f"CalcP gamma fit ({gamma_fit}) disagrees with the null's upper tail "
+            f"by up to {fit_report['worst_ratio']:.1f}x; GammaP is unreliable for "
+            f"this null (see {fn_jtk.replace('.txt', '_GammaFit.txt')}).",
+            UserWarning,
+            stacklevel=2,
+        )
 
     if "boot" not in fn_jtk_core:
         keys = jtk["Tau"]
@@ -75,7 +89,6 @@ def main(args):
     jtk.loc[:, "empP"] = empPs
 
     gammaPs = gd.sf(keys)
-    method = getattr(args, "pvalue_method", None) or DEFAULT_PVALUE_METHOD
     ps = combine_pvalues(
         keys, np.asarray(taus, dtype=float), np.asarray(empPs), gammaPs, method
     )
@@ -90,6 +103,22 @@ def main(args):
 
     fn_out = fn_jtk.replace(".txt", "_GammaP.txt")
     jtk.to_csv(fn_out, sep="\t", na_rep=np.nan)
+
+    # Record the null fit next to the results.
+    pd.Series(
+        {
+            "pvalue_method": method,
+            "gamma_fit": gamma_fit,
+            "shape": float(gd.args[0]),
+            "loc": float(gd.args[1]),
+            "scale": float(gd.args[2]),
+            "n_null": int(np.isfinite(np.asarray(taus, dtype=float)).sum()),
+            **{k: v for k, v in fit_report.items() if k.startswith("ratio_")},
+            "worst_ratio": fit_report["worst_ratio"],
+            "fit_ok": fit_report["ok"],
+        },
+        name="value",
+    ).to_csv(fn_jtk.replace(".txt", "_GammaFit.txt"), sep="\t", header=True)
 
 
 PVALUE_METHODS = ("hybrid", "empirical", "gamma", "legacy-min")
@@ -109,7 +138,8 @@ def combine_pvalues(obs, null, emp_p, gamma_p, method=DEFAULT_PVALUE_METHOD):
       genes that lie beyond the whole null. Monotone in tau.
     - ``empirical``: the empirical p-value only (exact; floored at 1/(m+1)).
     - ``gamma``: the gamma-fit tail p-value everywhere (conservative in
-      calibration tests).
+      calibration tests).  The gamma is fitted by the method of moments
+      (:func:`fit_gamma_mom`) for every method except ``legacy-min``.
     - ``legacy-min``: ``min(empP, GammaP)`` as in the original BooteJTK/eJTK
       CalcP (Hutchison et al.). Anti-conservative (about 1.2-1.3x the nominal
       false-positive rate with a 10k null); kept for comparability with
@@ -150,7 +180,61 @@ def empP(taus, emps):
     return (b + 1) / float(len(emps) + 1)
 
 
-def prepare(taus):
+def fit_gamma_mom(taus) -> tuple[float, float, float]:
+    """3-parameter gamma (shape, loc, scale) by the method of moments.
+
+    Closed form from the mean, SD and skewness — no optimiser, so it is
+    deterministic and identical on every machine.  Used for the ``hybrid``
+    and ``gamma`` p-value methods (#142).
+    """
+    t = np.asarray(taus, dtype=float)
+    t = t[np.isfinite(t)]
+    m, sd = t.mean(), t.std(ddof=1)
+    g1 = max(float(ss.skew(t, bias=False)), 1e-3)  # gamma needs positive skew
+    shape = 4.0 / g1**2
+    scale = sd * g1 / 2.0
+    return float(shape), float(m - shape * scale), float(scale)
+
+
+def fit_gamma_mle(taus) -> tuple[float, float, float]:
+    """scipy's 3-parameter maximum-likelihood gamma fit (original BooteJTK).
+
+    With a free location the likelihood is unbounded for shape < 1, so the
+    optimiser can converge to a degenerate fit (shape ≈ 0.4, loc at the
+    minimum) whose tail is ~40–400x too heavy, and which fit it lands on can
+    differ between machines.  Kept only for ``pvalue_method="legacy-min"``.
+    """
+    t = np.asarray(taus, dtype=float)
+    a, b, c = ss.gamma.fit(t[np.isfinite(t)])
+    return float(a), float(b), float(c)
+
+
+def gamma_tail_check(gd, taus, max_ratio: float = 3.0) -> dict:
+    """Compare a fitted gamma's upper tail with the null it was fitted to.
+
+    For each upper quantile q with at least 10 null values beyond it, the
+    ratio sf(x_q) / (1 - q) should be near 1.  Returns the ratios, the worst
+    factor (≥ 1, either direction) and ``ok`` (worst ≤ *max_ratio*).
+    """
+    t = np.asarray(taus, dtype=float)
+    t = t[np.isfinite(t)]
+    out: dict = {}
+    worst = 1.0
+    for q in (0.9, 0.99, 0.999):
+        if len(t) * (1 - q) < 10:
+            continue
+        r = float(gd.sf(np.quantile(t, q)) / (1 - q))
+        out[f"ratio_q{q}"] = r
+        if r > 0:
+            worst = max(worst, r, 1 / r)
+        else:
+            worst = float("inf")
+    out["worst_ratio"] = worst
+    out["ok"] = bool(worst <= max_ratio)
+    return out
+
+
+def prepare(taus, gamma_fit: str = "mom"):
     i = 0
     # print NUM
     # TOT = NUM*(NUM-1)/2
@@ -169,10 +253,7 @@ def prepare(taus):
         1e-6 / (1 * i + 1)
     ] * sum(np.cumsum(intvalues) > 0.9)
 
-    a, b, c = ss.gamma.fit(taus)
-    # a = np.mean(taus)**2/np.var(taus)
-    # b = 1e-8
-    # c = np.var(taus)/(np.mean(taus))
+    a, b, c = fit_gamma_mle(taus) if gamma_fit == "mle" else fit_gamma_mom(taus)
     p0 = [a, b, c]
     ind = list(np.cumsum(intvalues) > 0.9).index(1)
     limit = keys[ind]
@@ -309,7 +390,9 @@ def add_pvalue_method_argument(group):
         help="How the empirical and gamma-fit p-values give the reported P: "
         "hybrid (empirical; gamma tail only beyond the largest null value, "
         "capped at 1/(m+1)), empirical, gamma (conservative), or legacy-min "
-        "(min of the two, as in the original BooteJTK/eJTK; anti-conservative).",
+        "(min of the two with the original MLE gamma fit, as in BooteJTK/eJTK; "
+        "anti-conservative and can be unstable). Other methods fit the gamma "
+        "by the method of moments.",
     )
 
 

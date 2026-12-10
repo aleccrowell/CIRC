@@ -48,12 +48,16 @@ Key BooteJTK flags:
 | `-B` | off | Basic mode: no limma/vash shrinkage (BooteJTK's own eBayes, sample SD with n−1 df) |
 
 See [Rhythmicity p-values](../../README.md#rhythmicity-p-values) for how the
-methods differ.  The `*_GammaP.txt` output has these p-value columns:
+methods differ.  A `*_GammaFit.txt` file next to the results records the
+gamma fit (`gamma_fit` = `mom` or `mle`, shape, loc, scale, null size) and a
+tail check (`ratio_q0.9` … = fitted ÷ observed tail probability at upper
+null quantiles, `worst_ratio`, `fit_ok`).  The `*_GammaP.txt` output has
+these p-value columns:
 
 | Column | Description |
 |---|---|
 | `empP` | Empirical p-value `(b+1)/(m+1)` against the null |
-| `GammaP` | Gamma-fit tail p-value (under `legacy-min`: `min(empP, gamma)`, as before) |
+| `GammaP` | Gamma-fit tail p-value (moment fit; under `legacy-min`: `min(empP, gamma)` with the original MLE fit, as before) |
 | `P` | The p-value of the chosen `--pvalue-method` |
 | `PMethod` | The method used |
 | `GammaBH` | BH-adjusted `P` |
