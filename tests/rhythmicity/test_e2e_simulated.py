@@ -138,12 +138,16 @@ def calcp_results(tmp_path_factory):
     # signal run
     data_path = str(d / "sig_data.txt")
     gene_info = write_simulated_data(data_path, rng)
-    sig_out, _, _ = BooteJTK.main(_bootejtk_args(data_path))
+    sig_args = _bootejtk_args(data_path)
+    sig_args.seed = 11  # deterministic bootstrap draws
+    sig_out, _, _ = BooteJTK.main(sig_args)
 
     # null run
     null_path = str(d / "null_data.txt")
     write_null_data(null_path)
-    null_out, _, _ = BooteJTK.main(_bootejtk_args(null_path))
+    null_args = _bootejtk_args(null_path)
+    null_args.seed = 12
+    null_out, _, _ = BooteJTK.main(null_args)
 
     # p-value calculation
     CalcP.main(_calcp_args(sig_out, null_out))
@@ -295,19 +299,22 @@ class TestCalcPOutput:
         assert df.loc[r_ids, "P"].mean() < df.loc[f_ids, "P"].mean()
 
     def test_rhythmic_genes_significant_at_alpha_05(self, calcp_results):
-        """With amplitude=2 and 100 null genes, rhythmic genes must pass α=0.05."""
+        """With amplitude=2 and 100 null genes, rhythmic genes must pass α=0.05.
+
+        Checks P, the p-value of the default ``hybrid`` method, not the raw
+        gamma-fit tail (GammaP): scipy's gamma fit to a small null can be poor
+        and varies across environments, while P only uses it beyond the
+        largest null value, capped at 1/(m+1)."""
         df, gene_info = calcp_results
         for gid, ph in gene_info.items():
             if ph is not None:
-                p = df.loc[gid, "GammaP"]
-                assert p < 0.05, f"{gid}: GammaP={p:.4f}, expected < 0.05"
+                p = df.loc[gid, "P"]
+                assert p < 0.05, f"{gid}: P={p:.4f}, expected < 0.05"
 
     def test_flat_genes_have_higher_pvalues_than_rhythmic(self, calcp_results):
         df, gene_info = calcp_results
-        r_max_p = max(
-            df.loc[g, "GammaP"] for g, p in gene_info.items() if p is not None
-        )
-        f_min_p = min(df.loc[g, "GammaP"] for g, p in gene_info.items() if p is None)
+        r_max_p = max(df.loc[g, "P"] for g, p in gene_info.items() if p is not None)
+        f_min_p = min(df.loc[g, "P"] for g, p in gene_info.items() if p is None)
         assert r_max_p < f_min_p, (
             f"All rhythmic GammaP values ({r_max_p:.4f}) should be below "
             f"all flat GammaP values ({f_min_p:.4f})"
