@@ -382,6 +382,19 @@ def main() -> None:
         parser.print_help()
         return
 
+    # rhythm / rhythm-calcp hand every remaining token (flags included) to the
+    # BooteJTK parsers. argparse.REMAINDER in a subparser does not capture
+    # tokens starting with "-", so dispatch these before parsing.
+    if sys.argv[1] in ("rhythm", "rhythm-calcp"):
+        command, rest = sys.argv[1], sys.argv[2:]
+        sys.argv = [f"{sys.argv[0]} {command}"] + rest
+        if command == "rhythm":
+            from circ.rhythmicity.BooteJTK import cli as _rhythm_cli
+        else:
+            from circ.rhythmicity.pipeline import cli as _rhythm_cli
+        _rhythm_cli()
+        return
+
     args = parser.parse_args()
 
     if args.command == "impute":
@@ -392,16 +405,6 @@ def main() -> None:
         _run_rank(args)
     elif args.command == "classify":
         _run_classify(args)
-    elif args.command == "rhythm":
-        sys.argv = [sys.argv[0]] + (args.bootejtk_args or [])
-        from circ.rhythmicity.BooteJTK import cli
-
-        cli()
-    elif args.command == "rhythm-calcp":
-        sys.argv = [sys.argv[0]] + (args.bootejtk_args or [])
-        from circ.rhythmicity.pipeline import cli
-
-        cli()
     else:
         parser.print_help()
 
