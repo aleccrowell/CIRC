@@ -11,6 +11,14 @@ from circ.limbr._normalize import _pool_norm, _qnorm
 _TPOINT_PREFIX_RE = re.compile(r"^(?:ZT|CT)")
 
 _forkserver_pool = _mp.get_context("forkserver").Pool
+
+
+def _time_order(columns) -> list[int]:
+    """Column positions sorted by numeric time point (stable for replicates)."""
+    times = [
+        int(_TPOINT_PREFIX_RE.sub("", str(c)).split("_")[0]) for c in columns
+    ]
+    return sorted(range(len(times)), key=lambda i: times[i])
 from sklearn import preprocessing
 from sklearn.decomposition import PCA
 from scipy.stats import linregress, f_oneway
@@ -55,7 +63,7 @@ def _perm_worker(rseed: int) -> np.ndarray:
 
     if _perm_designtype in ("c", "t"):
         resstar = np.array(
-            [row - lowess(row, _perm_tpoints, it=1)[:, 1] for row in rstar]
+            [row - lowess(row, _perm_tpoints, it=1, return_sorted=False) for row in rstar]
         )
     else:
         blocks = np.asarray(_perm_block_design)
@@ -170,7 +178,13 @@ class sva:
             self.data_pnorm = _pool_norm(self.raw_data, self.norm_map)
             self.data_pnorm = self.data_pnorm.replace([np.inf, -np.inf], np.nan)
             self.data_pnorm = self.data_pnorm.dropna()
-            self.data_pnorm = self.data_pnorm.sort_index(axis=1)
+            # Order columns by numeric time (stable, so replicate order is kept).
+            # A lexical sort_index put ZT100 before ZT12 and left block_design
+            # pointing at the wrong samples.
+            order = _time_order(self.data_pnorm.columns)
+            self.data_pnorm = self.data_pnorm.iloc[:, order]
+            if getattr(self, "block_design", None) is not None:
+                self.block_design = [self.block_design[i] for i in order]
             self.data_pnorm = _qnorm(self.data_pnorm)
             self.scaler = preprocessing.StandardScaler().fit(self.data_pnorm.values.T)
             self.data = pd.DataFrame(
@@ -254,7 +268,7 @@ class sva:
 
             """
             cors = [
-                -np.sum((row - lowess(row, self.tpoints, it=1)[:, 1]) ** 2)
+                -np.sum((row - lowess(row, self.tpoints, it=1, return_sorted=False)) ** 2)
                 for row in tqdm(self.data.values)
             ]
             self.cors = np.asarray(cors)
@@ -331,7 +345,7 @@ class sva:
         def get_l_res(arr):
             """calculates residuals from a lowess model for timecourse designs"""
             return np.array(
-                [row - lowess(row, self.tpoints, it=1)[:, 1] for row in arr]
+                [row - lowess(row, self.tpoints, it=1, return_sorted=False) for row in arr]
             )
 
         def get_b_res(arr):
@@ -463,7 +477,7 @@ class sva:
         """
 
         alpha = float(alpha)
-        U, s, V = np.linalg.svd(self.res)
+        U, s, V = np.linalg.svd(self.res, full_matrices=False)
         sig = V.T[
             :,
             : len(
@@ -471,7 +485,7 @@ class sva:
             ),
         ]
         pvals = []
-        if len(sig) > 0:
+        if sig.shape[1] > 0:
             for trend in tqdm(sig.T.copy()):
                 temp = []
                 for row in self.data_reduced.values.copy():
@@ -480,6 +494,7 @@ class sva:
                 pvals.append(temp)
             self.ps = pvals
         else:
+            self.ps = []
             print("No Significant Trends")
 
     def subset_svd(self, lam: float = 0.5) -> None:
@@ -558,15 +573,15 @@ class sva:
 
             pi_0 = est_pi_naught(probs_sig, l)
             sp = np.sort(probs_sig)
-            # Rows associated with the trend ≈ (1 - pi_0)·N. When the trend is
-            # ~null ((1 - pi_0)·N < 1, or pi_0 ≥ 1) this rounds to 0; the clamped
-            # index makes the cutoff the minimum p-value, so the strict `<`
-            # comparison admits no rows. The old code subtracted 1 first, wrapping
-            # to sp[-1] (the maximum) and admitting nearly every row.
-            idx = max(int(np.floor((1 - pi_0) * len(probs_sig))) - 1, 0)
-            return sp[idx]
+            # Rows associated with the trend: k = floor((1 - pi_0)·N), admitted
+            # via `p <= cutoff` with cutoff = k-th smallest p-value. A ~null
+            # trend (k < 1, incl. pi_0 ≥ 1) gets -inf so it admits no rows.
+            k = int(np.floor((1 - pi_0) * len(probs_sig)))
+            if k < 1:
+                return -np.inf
+            return sp[min(k, len(sp)) - 1]
 
-        pt, _, bt = np.linalg.svd(self.res)
+        pt, _, bt = np.linalg.svd(self.res, full_matrices=False)
         trends: list[np.ndarray] = []
         pep_trends: list[np.ndarray] = []
         for j, entry in enumerate(tqdm(self.ps)):
@@ -575,10 +590,10 @@ class sva:
             # A ~null trend admits no rows (empty sub) and is simply skipped;
             # remaining eigentrends must still be evaluated, so do not return.
             for i in range(len(entry)):
-                if entry[i] < thresh:
+                if entry[i] <= thresh:
                     sub.append(self.data_reduced.values[i])
             if len(sub) > 0:
-                U, s, V = np.linalg.svd(sub)
+                U, s, V = np.linalg.svd(sub, full_matrices=False)
                 temp = []
                 for trend in V:
                     _, _, _, p_value, _ = linregress(bt[j], trend)

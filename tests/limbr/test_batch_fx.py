@@ -250,3 +250,73 @@ def test_get_tpoints_strips_prefix_only(tmp_path):
     obj.pool_normalize()
     with pytest.raises(ValueError):
         obj.get_tpoints()
+
+
+def _replicate_major_frame():
+    times = [0, 4, 8, 12, 16, 20]
+    cols = [f"ZT{t:02d}_{r}" for r in (1, 2) for t in times]  # replicate-major
+    rng = np.random.default_rng(1)
+    vals = rng.standard_normal((20, len(cols)))
+    df = pd.DataFrame(vals, columns=cols, index=[f"g{i}" for i in range(20)])
+    df.index.name = "#"
+    return df
+
+
+def test_timecourse_cor_independent_of_column_order():
+    # #84: lowess returns fits sorted by x; residuals must stay in column order.
+    df = _replicate_major_frame()
+    time_major = df[sorted(df.columns, key=lambda c: (int(c[2:4]), c))]
+
+    def cors(frame):
+        obj = sva(frame, design="t", data_type="r")
+        obj.data = frame.copy()
+        obj.get_tpoints()
+        obj.prim_cor()
+        return np.asarray(obj.cors)
+
+    np.testing.assert_allclose(cors(df), cors(time_major))
+
+
+def test_lowess_residuals_of_linear_signal_are_zero():
+    # #84: a perfectly linear row has ~zero LOWESS residuals in any column order.
+    df = _replicate_major_frame()
+    obj = sva(df, design="t", data_type="r")
+    obj.data = df.copy()
+    obj.get_tpoints()
+    lin = np.vstack([obj.tpoints.astype(float)] * 3)
+    obj.data_reduced = pd.DataFrame(lin, columns=df.columns)
+    obj.set_res()
+    assert np.abs(obj.res).max() < 1e-8
+
+
+def test_time_order_numeric_not_lexical():
+    from circ.limbr.batch_fx import _time_order
+
+    cols = ["ZT100_1", "ZT12_1", "ZT2_1", "ZT12_2"]
+    assert [cols[i] for i in _time_order(cols)] == ["ZT2_1", "ZT12_1", "ZT12_2", "ZT100_1"]
+
+
+def test_subset_svd_admits_k_rows_and_ignores_null_space(rnaseq_file):
+    # #87: k = floor((1-pi0)N) rows admitted (k=1 previously admitted none).
+    # #86: with fewer rows than samples, the chosen trend must lie in row space.
+    obj = sva(rnaseq_file, design="c", data_type="r")
+    rng = np.random.default_rng(3)
+    obj.res = rng.standard_normal((6, 12))
+    obj.data_reduced = pd.DataFrame(rng.standard_normal((6, 12)))
+    obj.ps = [[0.001, 0.002, 0.003, 0.5, 0.6, 0.9]]
+    obj.subset_svd(lam=0.5)
+    assert len(obj.ts) == 1
+    sub = obj.data_reduced.values[:3]
+    t = obj.ts[0]
+    proj = sub.T @ np.linalg.lstsq(sub.T, t, rcond=None)[0]
+    np.testing.assert_allclose(proj, t, atol=1e-8)
+
+
+def test_eig_reg_no_significant_trends_sets_empty_ps(rnaseq_file):
+    # #88
+    obj = sva(rnaseq_file, design="c", data_type="r")
+    obj.res = np.random.default_rng(0).standard_normal((5, 6))
+    obj.sigs = [0.9, 0.9]
+    obj.data_reduced = pd.DataFrame(np.zeros((5, 6)))
+    obj.eig_reg(alpha=0.05)
+    assert obj.ps == []
