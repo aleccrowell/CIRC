@@ -176,13 +176,13 @@ class TestGetData2:
         assert len(stds) == 4
         assert len(ns) == 4
 
-    def test_single_replicate_std_is_zero(self):
-        # Each timepoint appears once → std=0
+    def test_single_replicate_std_is_nan(self):
+        # Each timepoint appears once → no sample SD (eBayes assigns s0) (#102)
         header = ["ZT0", "ZT2", "ZT4"]
         data = [["g1", "1.0", "2.0", "3.0"]]
         d_data, _ = B.get_data2(header, data, 24.0)
         means, stds, ns = d_data["g1"]
-        assert all(s == pytest.approx(0.0) for s in stds)
+        assert all(np.isnan(s) for s in stds)
 
     def test_two_replicates_per_timepoint(self):
         # get_data2 preserves the full header length (one entry per position,
@@ -341,12 +341,14 @@ class TestProcessGene:
 class TestPooledNullSD:
     # #101: pooled SD is sqrt(E[x^2] - E[x]^2), not sqrt(E[x^2] + E[x]^2).
     def test_two_groups(self):
-        d = {"g": [[0.0, 10.0], [1.0, 1.0], [2, 2]]}
+        # Groups [-1, 1] and [9, 11]: means 0/10, sample SDs sqrt(2), n=2 each.
+        # The pooled result is the sample SD of all four points (#102).
+        d = {"g": [[0.0, 10.0], [np.sqrt(2.0), np.sqrt(2.0)], [2, 2]]}
         out = B.get_series_data(d, ["g"])
         m, sd, n = out["g"]
         assert m == pytest.approx(5.0)
         assert n == 4
-        assert sd == pytest.approx(np.sqrt(26.0))  # E[x^2]=51, E[x]^2=25
+        assert sd == pytest.approx(np.std([-1.0, 1.0, 9.0, 11.0], ddof=1))
 
 
 class TestEBayesPrior:
@@ -374,3 +376,26 @@ def test_dict_order_probs_tolerates_missing_timepoint():
     d, s3 = B.dict_order_probs([1.0, np.nan, 3.0], [0.1, np.nan, 0.1], [2, 0, 2], size=20)
     assert np.isfinite(s3).all()
     assert sum(d.values()) == pytest.approx(1.0)
+
+
+def test_get_data2_uses_sample_sd():
+    # #102: SD with ddof=1; a single-replicate time point gets NaN (-> s0 later).
+    header = ["ZT00_1", "ZT00_2", "ZT12_1", "ZT12_2"]
+    data = [["g", "1.0", "3.0", "5.0", "NA"]]
+    d, _ = B.get_data2(header, data, 24.0)
+    means, sds, ns = d["g"]  # one entry per header column
+    assert means == [2.0, 2.0, 5.0, 5.0]
+    assert sds[0] == pytest.approx(np.sqrt(2.0))
+    assert np.isnan(sds[2])
+    assert ns == [2, 2, 1, 1]
+
+
+def test_ebayes_gives_single_replicate_timepoints_the_prior():
+    rng = np.random.default_rng(4)
+    d = {
+        f"g{i}": [[0.0, 0.0], [float(rng.gamma(2.0, 0.5)), np.nan], [3, 1]]
+        for i in range(40)
+    }
+    out = B.eBayes(d)
+    second = np.array([v[1][1] for v in out.values()])
+    assert np.all(np.isfinite(second)) and np.allclose(second, second[0])

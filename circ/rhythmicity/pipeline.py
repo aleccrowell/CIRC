@@ -44,7 +44,8 @@ _REF_DIR = os.path.join(_PKG_DIR, "ref_files")
 _NULL_CACHE_DIR = Path.home() / ".cache" / "circ" / "null_cache"
 # Bump whenever the null computation changes so stale cached nulls are not
 # reused. 2: limma eBayes d0=Inf fix (#100) and BooteJTK eBayes fixes (#101-103).
-_NULL_CACHE_VERSION = 2
+# 3: sample SD with n-1 df in the --basic path (#102).
+_NULL_CACHE_VERSION = 3
 
 
 def _null_cache_key(

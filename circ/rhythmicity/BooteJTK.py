@@ -484,7 +484,7 @@ def get_data(header, data, period):
                 points = [series[idx] for idx in dref[s]]
                 N = len([p for p in points if not np.isnan(p)])
                 m = np.nanmean(points)
-                std = np.nanstd(points)
+                std = _sample_sd(points, N)
                 out[0].append(m)
                 out[1].append(std)
                 out[2].append(N)
@@ -492,6 +492,17 @@ def get_data(header, data, period):
             d_data[name] = out
     # print d_data.keys()
     return d_data, seen
+
+
+def _sample_sd(points, n):
+    """Sample SD (ddof=1) of the non-NaN points; NaN with fewer than 2.
+
+    The third entry stored alongside it is the replicate count n; eBayes uses
+    n - 1 as the degrees of freedom of this SD (#102).
+    """
+    if n < 2:
+        return np.nan
+    return float(np.nanstd(points, ddof=1))
 
 
 def get_data2(header, data, period):
@@ -521,7 +532,7 @@ def get_data2(header, data, period):
             points = [series[idx] for idx in dref[s]]
             N = len([p for p in points if not np.isnan(p)])
             m = np.nanmean(points)
-            std = np.nanstd(points)
+            std = _sample_sd(points, N)
             out[0].append(m)
             out[1].append(std)
             out[2].append(N)
@@ -580,17 +591,46 @@ def get_series_data(d_data_master, id_list):
                 / N
                 * np.sum(
                     [
-                        dataset[2][i] * (dataset[1][i] ** 2 + dataset[0][i] ** 2)
+                        dataset[2][i]
+                        * (
+                            # sample SD -> per-group E[x^2] = sd^2 (n-1)/n + m^2
+                            np.nan_to_num(dataset[1][i]) ** 2
+                            * (dataset[2][i] - 1)
+                            / dataset[2][i]
+                            + dataset[0][i] ** 2
+                        )
                         for i in range(length)
+                        if dataset[2][i] > 0
                     ]
                 )
             )
             two = (
-                1.0 / N * np.sum([dataset[2][i] * dataset[0][i] for i in range(length)])
+                1.0
+                / N
+                * np.sum(
+                    [
+                        dataset[2][i] * dataset[0][i]
+                        for i in range(length)
+                        if dataset[2][i] > 0
+                    ]
+                )
             ) ** 2
             # Pooled SD = sqrt(E[x^2] - E[x]^2); clip float round-off below 0.
             std = np.sqrt(max(one - two, 0.0))
-            m = 1.0 / N * np.sum([dataset[2][i] * dataset[0][i] for i in range(length)])
+            m = (
+                1.0
+                / N
+                * np.sum(
+                    [
+                        dataset[2][i] * dataset[0][i]
+                        for i in range(length)
+                        if dataset[2][i] > 0
+                    ]
+                )
+            )
+            # Report the pooled sample SD (ddof=1) to match get_data2.
+            if N > 1:
+                std = std * np.sqrt(N / (N - 1))
             d_data[key] = [m, std, N]
     return d_data
 
@@ -628,17 +668,13 @@ def eBayes(d_data, D_null={}):
                     break
             return y
 
-        if D_null != {}:
-            dg = np.hstack(np.array(list(D_null.values()))[:, 2])
-            s = np.hstack(np.array(list(D_null.values()))[:, 1])
-        else:
-            dg = np.hstack(np.array(list(d_data.values()))[:, 2])
-            s = np.hstack(np.array(list(d_data.values()))[:, 1])
-        # print D_null.keys()
-        # print dg,s
-        G = len(d_data)
-        s2 = np.array([ss for ss in s if ss != 0])
-        dg2 = np.array([dg[i] for i, ss in enumerate(s) if ss != 0])
+        src = D_null if D_null != {} else d_data
+        # Stored counts are replicate n; a sample SD has n - 1 df (#102).
+        dg = np.hstack([np.ravel(v[2]) for v in src.values()]).astype(float) - 1
+        s = np.hstack([np.ravel(v[1]) for v in src.values()]).astype(float)
+        ok = np.isfinite(s) & (s > 0) & (dg > 0)
+        s2 = s[ok]
+        dg2 = dg[ok]
         G = len(dg2)
         z = 2.0 * np.log(s2)
 
@@ -663,13 +699,17 @@ def eBayes(d_data, D_null={}):
 
     for key in d_data:
         s_arr = np.array(d_data[key][1], dtype=float)
-        d_arr = np.array(d_data[key][2], dtype=float)
+        d_arr = np.array(d_data[key][2], dtype=float) - 1  # df of a sample SD
         if np.isinf(d0):
             d_data[key][1] = [s0] * len(s_arr)
         else:
-            d_data[key][1] = list(
-                np.sqrt((d0 * s0**2 + d_arr * s_arr**2) / (d0 + d_arr))
-            )
+            has = np.isfinite(s_arr) & (d_arr > 0)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                post = np.sqrt(
+                    (d0 * s0**2 + d_arr * np.nan_to_num(s_arr) ** 2) / (d0 + d_arr)
+                )
+            # Time points without a usable SD (single replicate) get s0.
+            d_data[key][1] = list(np.where(has, post, s0))
         d_data[key][2] = [1] * len(s_arr)
     return d_data
 
