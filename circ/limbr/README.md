@@ -50,7 +50,9 @@ obj.impute_data("imputed.parquet")   # extension determines output format
 ```
 
 Deduplicates peptides, drops rows exceeding the missingness threshold, and
-imputes remaining missing values using K-nearest neighbours.
+imputes remaining missing values using K-nearest neighbours.  When protein
+names carry a time-point suffix (e.g. `PROT1T4`), only the trailing
+`T<digits>` is stripped before grouping.
 
 ### `circ.limbr.batch_fx.sva`
 
@@ -67,7 +69,10 @@ obj.output_default("normalized.parquet")
 ```
 
 Applies pool normalization (proteomics), quantile normalization, and SVA-based
-identification and removal of latent batch effects.
+identification and removal of latent batch effects.  Sample columns may be in
+any order (time-major or replicate-major); for proteomics they are sorted by
+numeric time point (`ZT2 < ZT12 < ZT100`), and a `blocks` design is reordered
+with them.
 
 `design` options: `"c"` (circadian), `"t"` (timecourse), `"b"` (blocked).
 `data_type` options: `"p"` (proteomics — Peptide/Protein columns), `"r"` (RNAseq — # column).

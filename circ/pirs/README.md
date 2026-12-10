@@ -47,6 +47,9 @@ scores = r.calculate_scores()                 # returns DataFrame sorted ascendi
 ranked = r.pirs_sort(outname="scores.parquet")  # writes file; returns sorted data
 ```
 
+Gene IDs should be unique; rows that share an ID are averaged (with a
+warning) when the data are loaded.  All-zero rows are dropped before scoring.
+
 #### Permutation p-values
 
 Two independent permutation tests are available after `calculate_scores()`:
