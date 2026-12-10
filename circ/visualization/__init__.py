@@ -33,6 +33,12 @@ Benchmark / evaluation plots
    classification_pr
    classification_roc
 
+Enrichment plots
+----------------
+.. autosummary::
+   enrichment_dotplot
+   enrichment_heatmap
+
 The ``LABEL_COLORS`` dict maps each expression label to a consistent hex
 color and can be imported for use in custom plots.
 """
@@ -72,6 +78,11 @@ from circ.visualization.benchmarks import (
     classification_roc,
 )
 
+from circ.visualization.enrichment import (
+    enrichment_dotplot,
+    enrichment_heatmap,
+)
+
 __all__ = [
     # classify
     "LABEL_COLORS",
@@ -104,4 +115,7 @@ __all__ = [
     "roc_auc",
     "classification_pr",
     "classification_roc",
+    # enrichment
+    "enrichment_dotplot",
+    "enrichment_heatmap",
 ]
