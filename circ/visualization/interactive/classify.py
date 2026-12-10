@@ -4,7 +4,13 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from circ.visualization.classify import LABEL_COLORS, _LABEL_ORDER, _has, _safe_neglog10
+from circ.visualization.classify import (
+    LABEL_COLORS,
+    _LABEL_ORDER,
+    _has,
+    _nan_percentile,
+    _safe_neglog10,
+)
 
 
 def _scatter_traces(df, xcol, ycol):
@@ -34,6 +40,17 @@ def _scatter_traces(df, xcol, ycol):
             )
         )
     return traces
+
+
+def _phase_angular_axis() -> dict:
+    """Clock-face layout for phase wheels: ZT00 at the top, running clockwise."""
+    return dict(
+        tickmode="array",
+        tickvals=list(np.linspace(0, 360, 8, endpoint=False)),
+        ticktext=[f"ZT{int(h):02d}" for h in np.linspace(0, 24, 8, endpoint=False)],
+        direction="clockwise",
+        rotation=90,
+    )
 
 
 def label_distribution(classifications, title="Expression label counts"):
@@ -95,7 +112,7 @@ def pirs_vs_tau(
     plotly.graph_objects.Figure
     """
     df = classifications.dropna(subset=["pirs_score", "tau_mean"])
-    pirs_cut = np.percentile(df["pirs_score"], pirs_percentile)
+    pirs_cut = _nan_percentile(df["pirs_score"], pirs_percentile)
 
     fig = go.Figure(_scatter_traces(df, "pirs_score", "tau_mean"))
     fig.add_vline(
@@ -148,7 +165,7 @@ def volcano(
         raise ValueError("'emp_p' column is required. Call run_bootjtk() first.")
     df = classifications.dropna(subset=["pirs_score", "emp_p"])
     df = df.assign(neg_log_emp_p=_safe_neglog10(df["emp_p"]))
-    pirs_cut = np.percentile(df["pirs_score"], pirs_percentile)
+    pirs_cut = _nan_percentile(df["pirs_score"], pirs_percentile)
 
     fig = go.Figure(_scatter_traces(df, "pirs_score", "neg_log_emp_p"))
     fig.add_vline(
@@ -194,7 +211,7 @@ def pirs_score_distribution(
     plotly.graph_objects.Figure
     """
     all_scores = classifications["pirs_score"].dropna()
-    pirs_cut = np.percentile(all_scores, pirs_percentile)
+    pirs_cut = _nan_percentile(all_scores, pirs_percentile)
 
     fig = go.Figure()
     for lbl in _LABEL_ORDER:
@@ -331,7 +348,7 @@ def phase_wheel(
             r=counts,
             theta=theta_deg,
             width=width_deg,
-            marker_color="#6ACC65",
+            marker_color=LABEL_COLORS["rhythmic"],
             marker_line_color="white",
             marker_line_width=1,
             opacity=0.7,
@@ -342,15 +359,7 @@ def phase_wheel(
     fig.update_layout(
         title=title,
         polar=dict(
-            angularaxis=dict(
-                tickmode="array",
-                tickvals=list(np.linspace(0, 360, 8, endpoint=False)),
-                ticktext=[
-                    f"ZT{int(h):02d}" for h in np.linspace(0, 24, 8, endpoint=False)
-                ],
-                direction="clockwise",
-                rotation=90,
-            ),
+            angularaxis=_phase_angular_axis(),
         ),
     )
     return fig
@@ -613,7 +622,7 @@ def expression_heatmap(
         row_std[row_std == 0] = 1.0
         mat = (mat - row_mean) / row_std
 
-    vmax = float(np.percentile(np.abs(mat), 99))
+    vmax = float(_nan_percentile(np.abs(mat), 99))
     vmax = max(vmax, 0.5)
 
     x_labels = [f"ZT{int(tp):02d}" for tp in unique_tp]
@@ -712,7 +721,7 @@ def top_constitutive_candidates(
     top = df.nsmallest(n_top, "pirs_score")
 
     all_scores = classifications["pirs_score"].dropna()
-    pirs_cut = float(np.percentile(all_scores, pirs_percentile))
+    pirs_cut = float(_nan_percentile(all_scores, pirs_percentile))
 
     p_col = "pval_bh" if _has(df, "pval_bh") else "pval" if _has(df, "pval") else None
     sp_col = (
@@ -851,7 +860,7 @@ def slope_pval_scatter(
         )
     df = classifications.dropna(subset=["pirs_score", sp_col])
     df = df.assign(neg_log_slope=_safe_neglog10(df[sp_col]))
-    pirs_cut = float(np.percentile(df["pirs_score"], pirs_percentile))
+    pirs_cut = float(_nan_percentile(df["pirs_score"], pirs_percentile))
 
     fig = go.Figure(_scatter_traces(df, "pirs_score", "neg_log_slope"))
     fig.add_hline(
@@ -1097,7 +1106,7 @@ def _add_panel(fig, name, df, row, col, polar_ref=None, **kw):
 
     elif name == "pirs_vs_tau":
         sub = df.dropna(subset=["pirs_score", "tau_mean"])
-        pirs_cut = float(np.percentile(sub["pirs_score"], pp))
+        pirs_cut = float(_nan_percentile(sub["pirs_score"], pp))
         _traces(_scatter_traces(sub, "pirs_score", "tau_mean"))
         fig.add_vline(
             x=pirs_cut,
@@ -1113,7 +1122,7 @@ def _add_panel(fig, name, df, row, col, polar_ref=None, **kw):
 
     elif name == "pirs_score_distribution":
         all_scores = df["pirs_score"].dropna()
-        pirs_cut = float(np.percentile(all_scores, pp))
+        pirs_cut = float(_nan_percentile(all_scores, pp))
         for lbl in _LABEL_ORDER:
             sub = df[df["label"] == lbl]["pirs_score"].dropna()
             if len(sub) < 2:
@@ -1141,7 +1150,7 @@ def _add_panel(fig, name, df, row, col, polar_ref=None, **kw):
     elif name == "volcano" and _has(df, "emp_p"):
         sub = df.dropna(subset=["pirs_score", "emp_p"])
         sub = sub.assign(neg_log_emp_p=_safe_neglog10(sub["emp_p"]))
-        pirs_cut = float(np.percentile(sub["pirs_score"], pp))
+        pirs_cut = float(_nan_percentile(sub["pirs_score"], pp))
         _traces(_scatter_traces(sub, "pirs_score", "neg_log_emp_p"))
         fig.add_vline(
             x=pirs_cut,
@@ -1234,7 +1243,7 @@ def _add_panel(fig, name, df, row, col, polar_ref=None, **kw):
             r=counts,
             theta=bin_centers_h * (360 / 24),
             width=bin_size_h * (360 / 24),
-            marker_color="#6ACC65",
+            marker_color=LABEL_COLORS["rhythmic"],
             marker_line_color="white",
             marker_line_width=1,
             opacity=0.7,
@@ -1242,12 +1251,14 @@ def _add_panel(fig, name, df, row, col, polar_ref=None, **kw):
             subplot=polar_ref or "polar",
         )
         fig.add_trace(trace)
+        # Match the standalone phase_wheel: ZT00 at top, clockwise, ZT ticks.
+        fig.update_layout({polar_ref or "polar": dict(angularaxis=_phase_angular_axis())})
 
     elif name == "slope_pval_scatter":
         sp_col = "slope_pval_bh" if _has(df, "slope_pval_bh") else "slope_pval"
         if _has(df, sp_col):
             sub = df.dropna(subset=["pirs_score", sp_col])
-            pirs_cut = float(np.percentile(sub["pirs_score"], pp))
+            pirs_cut = float(_nan_percentile(sub["pirs_score"], pp))
             sub = sub.assign(neg_log_slope=_safe_neglog10(sub[sp_col]))
             _traces(_scatter_traces(sub, "pirs_score", "neg_log_slope"))
             fig.add_hline(
@@ -1280,7 +1291,7 @@ def _add_panel(fig, name, df, row, col, polar_ref=None, **kw):
 
         top = df.dropna(subset=["pirs_score"]).nsmallest(20, "pirs_score")
         all_sc = df["pirs_score"].dropna()
-        pc = float(np.percentile(all_sc, pp))
+        pc = float(_nan_percentile(all_sc, pp))
         p_col = (
             "pval_bh" if _has(df, "pval_bh") else "pval" if _has(df, "pval") else None
         )
