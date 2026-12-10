@@ -1,6 +1,8 @@
 """Tests for CalcP.py functions."""
 
 import numpy as np
+import pandas as pd
+import scipy.stats as ss
 import pytest
 
 import circ.rhythmicity.CalcP as CalcP
@@ -125,3 +127,91 @@ def test_empP_matches_bruteforce():
     obs = np.r_[rng.normal(size=50), np.nan, null[:5]]
     brute = (np.sum(null[None, :] >= obs[:, None], axis=1) + 1) / (len(null) + 1)
     np.testing.assert_allclose(CalcP.empP(obs, null), brute)
+
+
+class TestGammaFit:
+    """#142: the moment fit is deterministic and cannot degenerate."""
+
+    def test_mom_recovers_parameters(self):
+        rng = np.random.default_rng(0)
+        x = 0.2 + rng.gamma(4.0, 0.04, 200000)
+        shape, loc, scale = CalcP.fit_gamma_mom(x)
+        assert shape == pytest.approx(4.0, rel=0.05)
+        assert loc == pytest.approx(0.2, abs=0.01)
+        assert scale == pytest.approx(0.04, rel=0.05)
+
+    def test_mom_deterministic_and_stable_to_tiny_perturbations(self):
+        rng = np.random.default_rng(1)
+        x = 0.25 + rng.gamma(3.5, 0.05, 5000)
+        a = CalcP.fit_gamma_mom(x)
+        assert CalcP.fit_gamma_mom(x) == a
+        b = CalcP.fit_gamma_mom(x + rng.normal(0, 1e-6, x.size))
+        np.testing.assert_allclose(a, b, rtol=1e-3)
+
+    def test_mom_ignores_nan(self):
+        rng = np.random.default_rng(2)
+        x = 0.2 + rng.gamma(4.0, 0.04, 2000)
+        assert CalcP.fit_gamma_mom(np.r_[x, np.nan]) == CalcP.fit_gamma_mom(x)
+
+    def test_tail_check_flags_degenerate_fit(self):
+        rng = np.random.default_rng(3)
+        x = 0.2 + rng.gamma(4.0, 0.04, 10000)
+        good = ss.gamma(*CalcP.fit_gamma_mom(x))
+        rep = CalcP.gamma_tail_check(good, x)
+        assert rep["ok"] and rep["worst_ratio"] < 1.5
+        # The degenerate MLE solution seen in #142: shape < 1, loc at the minimum.
+        bad = ss.gamma(0.4, x.min() - 1e-4, 1.1)
+        rep = CalcP.gamma_tail_check(bad, x)
+        assert not rep["ok"] and rep["worst_ratio"] > 10
+        assert {"ratio_q0.9", "ratio_q0.99", "ratio_q0.999"} <= rep.keys()
+
+
+def _run_calcp(tmp_path, monkeypatch, method, fit_override=None):
+    import argparse
+
+    rng = np.random.default_rng(4)
+    null = 0.2 + rng.gamma(4.0, 0.04, 3000)
+    obs = np.r_[0.2 + rng.gamma(4.0, 0.04, 50), np.linspace(0.6, 0.9, 10)]
+    null_fn = tmp_path / "null_boot.txt"
+    pd.DataFrame({"ID": [f"n{i}" for i in range(null.size)], "TauMean": null}).to_csv(
+        null_fn, sep="\t", index=False
+    )
+    obs_fn = tmp_path / "sig_boot.txt"
+    pd.DataFrame({"ID": [f"g{i}" for i in range(obs.size)], "TauMean": obs}).to_csv(
+        obs_fn, sep="\t", index=False
+    )
+    calls = []
+    for name in ("fit_gamma_mom", "fit_gamma_mle"):
+        orig = getattr(CalcP, name)
+
+        def spy(t, _n=name, _o=orig):
+            calls.append(_n)
+            return fit_override if fit_override is not None else _o(t)
+
+        monkeypatch.setattr(CalcP, name, spy)
+    CalcP.main(
+        argparse.Namespace(
+            filename=str(obs_fn), null=str(null_fn), fit=False, pvalue_method=method
+        )
+    )
+    report = pd.read_table(tmp_path / "sig_boot_GammaFit.txt", index_col=0)["value"]
+    return calls, report
+
+
+@pytest.mark.parametrize(
+    "method,expected", [("hybrid", "fit_gamma_mom"), ("gamma", "fit_gamma_mom"),
+                        ("empirical", "fit_gamma_mom"), ("legacy-min", "fit_gamma_mle")]
+)
+def test_calcp_uses_mom_except_legacy_min(tmp_path, monkeypatch, method, expected):
+    calls, report = _run_calcp(tmp_path, monkeypatch, method)
+    assert calls == [expected]
+    assert report["gamma_fit"] == ("mle" if method == "legacy-min" else "mom")
+    assert report["pvalue_method"] == method
+    assert report["fit_ok"] == "True"
+
+
+def test_calcp_warns_and_reports_bad_fit(tmp_path, monkeypatch):
+    with pytest.warns(UserWarning, match="disagrees with the null"):
+        _, report = _run_calcp(tmp_path, monkeypatch, "gamma", fit_override=(0.4, 0.2, 1.1))
+    assert report["fit_ok"] == "False"
+    assert float(report["worst_ratio"]) > 10

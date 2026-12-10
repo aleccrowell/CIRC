@@ -173,7 +173,17 @@ with the same time-point design.  Two settings control this step
 | `hybrid` (default) | Empirical `(b+1)/(m+1)` whenever any null gene reaches the observed τ; beyond the largest null value, the gamma-fit tail capped at `1/(m+1)` | Calibrated like the empirical p-value, and still ranks genes stronger than the whole null |
 | `empirical` | `(b+1)/(m+1)` only | Exact, but cannot go below `1/(m+1)` |
 | `gamma` | Gamma-fit tail only | Conservative |
-| `legacy-min` | `min(empirical, gamma)` | Original BooteJTK/eJTK behaviour; about 1.2–1.3× too many false positives. Use only to reproduce published results |
+| `legacy-min` | `min(empirical, gamma)`, with the original MLE gamma fit | Original BooteJTK/eJTK behaviour; about 1.2–1.3× too many false positives, and the fit can be unstable (see below). Use only to reproduce published results |
+
+The gamma tail is fitted to the null by the **method of moments** (closed
+form from mean, SD and skewness): deterministic and identical on every
+machine.  `legacy-min` keeps the original 3-parameter maximum-likelihood fit
+so published results can be reproduced; that fit can collapse to a
+degenerate solution with a tail tens to hundreds of times too heavy, and
+which solution it finds can differ between machines
+([#142](https://github.com/aleccrowell/CIRC/issues/142)).  Each run writes
+the fitted parameters and a tail check to `*_GammaFit.txt` and warns if the
+fit disagrees with the null's upper tail by more than 3×.
 
 The null defaults to **10,000 genes** (`--null-size`), so empirical p-values
 resolve down to 1e-4.  It is computed once per design and cached in
