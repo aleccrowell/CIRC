@@ -119,7 +119,7 @@ class TestEstimatePrior:
         sds = np.array([0.5, 0.0, np.nan, 0.8, 0.6] * 20)
         dfs = np.ones(len(sds)) * 2
         d0, s0 = _estimate_prior(sds, dfs)
-        assert np.isfinite(d0) and np.isfinite(s0)
+        assert not np.isnan(d0) and d0 >= 0 and np.isfinite(s0)
 
 
 # ── _posterior_sd ─────────────────────────────────────────────────────────
@@ -150,6 +150,24 @@ class TestPosteriorSd:
         dfs = np.ones(50) * 2
         result = _posterior_sd(sds, dfs, d0=3.0, s0=1.0)
         assert (result >= 0).all()
+
+
+class TestNoExcessVariance:
+    # #100: homoscedastic SDs → limma's d0 = Inf (full shrinkage), not 0.
+    def test_homoscedastic_gives_infinite_d0(self):
+        dfs = np.full(500, 2.0)
+        sds = np.full(500, 1.0)  # zero spread: certainly no excess variance
+        d0, s0 = _estimate_prior(sds, dfs)
+        assert np.isinf(d0)
+        assert s0 > 0
+
+    def test_posterior_with_infinite_d0_is_prior(self):
+        out = _posterior_sd(np.array([0.1, 5.0, np.nan]), np.array([2.0, 2.0, 0.0]), np.inf, 1.3)
+        np.testing.assert_allclose(out, 1.3)
+
+    def test_unreplicated_feature_gets_prior_when_d0_zero(self):
+        out = _posterior_sd(np.array([np.nan]), np.array([0.0]), 0.0, 0.7)
+        assert out[0] == pytest.approx(0.7)
 
 
 # ── _impute_na ────────────────────────────────────────────────────────────

@@ -42,6 +42,9 @@ from .limma_voom import run_vooma_ebayes, run_vooma_vash
 _PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 _REF_DIR = os.path.join(_PKG_DIR, "ref_files")
 _NULL_CACHE_DIR = Path.home() / ".cache" / "circ" / "null_cache"
+# Bump whenever the null computation changes so stale cached nulls are not
+# reused. 2: limma eBayes d0=Inf fix (#100) and BooteJTK eBayes fixes (#101-103).
+_NULL_CACHE_VERSION = 2
 
 
 def _null_cache_key(
@@ -76,6 +79,7 @@ def _null_cache_key(
             "limma": bool(limma),
             "vash": bool(vash),
             "noreps": bool(noreps),
+            "version": _NULL_CACHE_VERSION,
         },
         sort_keys=True,
     )
