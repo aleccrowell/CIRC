@@ -349,6 +349,56 @@ class TestAggregateToProtein:
         phase = out["phase_mean"].iloc[0]
         assert phase < 2.0 or phase > 22.0
 
+    @pytest.mark.parametrize(
+        "periods, phases, expected",
+        [
+            ([24, 24], [23, 1], 0),
+            ([20, 20], [19, 1], 0),
+            ([20, 30], [5, 15], 9.375),  # 3/8 of the mean period, 25 h
+            (None, [23, 1], 0),
+            ([24, 24], [24, 2], 1),
+            ([24, 24], [0, 12], np.nan),  # opposite directions cancel
+            ([24, 24], [3, np.nan], 3),
+            ([20, 30], [5, np.nan], 6.25),  # 1/4 of the reported 25 h period
+            ([24, np.nan], [3, 9], 3),
+            ([24, 0], [3, 9], 3),
+            ([np.nan, np.nan], [3, 9], np.nan),
+        ],
+    )
+    def test_echo_phase_circular_mean(self, periods, phases, expected):
+        result = _make_prot_result(n_proteins=1, peptides_per_protein=2)
+        result["phase_mean"] = [23.0, 1.0]
+        result["echo_phase"] = phases
+        if periods is not None:
+            result["echo_period"] = periods
+
+        out = aggregate_to_protein(result)
+        assert list(out.columns) == list(result.columns)
+        np.testing.assert_allclose(out["echo_phase"], expected, atol=1e-12)
+        phase = out["phase_mean"].iloc[0]
+        assert min(phase, 24 - phase) == pytest.approx(0, abs=1e-12)
+
+    def test_undefined_phases(self):
+        result = _make_prot_result(n_proteins=2, peptides_per_protein=2)
+        result["phase_mean"] = [0, 12, np.nan, np.nan]
+        result["echo_phase"] = [np.nan, np.nan, 0, 10]
+        result["echo_period"] = 20
+        out = aggregate_to_protein(result)
+        assert out[["phase_mean", "echo_phase"]].isna().all().all()
+
+    def test_echo_class_and_convergence(self):
+        result = _make_prot_result(n_proteins=3, peptides_per_protein=3)
+        result["echo_amplitude_class"] = (
+            ["damped", "forced", "forced"] + ["harmonic", None, "damped"] + [None] * 3
+        )
+        result["echo_converged"] = [True] * 3 + [True, False, True] + [True, None, True]
+
+        out = aggregate_to_protein(result)
+        assert list(out.columns) == list(result.columns)
+        assert out["echo_amplitude_class"].iloc[:2].tolist() == ["forced", "damped"]
+        assert pd.isna(out["echo_amplitude_class"].iloc[2])
+        assert out["echo_converged"].tolist() == [True, False, False]
+
     def test_preserves_columns(self):
         result = _make_prot_result(rseed=0, with_uncertainty=True)
         out = aggregate_to_protein(result)

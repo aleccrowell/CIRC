@@ -51,9 +51,17 @@ def aggregate_to_protein(result):
 
     Aggregation rules:
 
-    * **numeric columns** — mean across all peptides for the same protein
+    * **numeric columns** — mean across peptides unless specified below
     * **phase_mean** — circular mean (period 24 h) to handle wrap-around
-    * **label** — majority vote; ties broken by the first label alphabetically
+    * **echo_phase** — circular mean using each peptide's **echo_period**,
+      expressed in hours of the protein's mean period. All finite positive
+      periods contribute to that mean. Use 24 h if the column is absent.
+    * **label**, **echo_amplitude_class** — most common non-missing value,
+      breaking ties alphabetically. All-missing groups stay missing.
+    * **echo_converged** — True only if every peptide reports convergence
+
+    Both circular means skip missing phases and return NaN if no valid
+    directions remain or the directions cancel.
 
     Parameters
     ----------
@@ -77,10 +85,17 @@ def aggregate_to_protein(result):
     numeric_cols = set(df.select_dtypes(include="number").columns)
     agg = {}
     for col in df.columns:
-        if col == "phase_mean":
+        if col in ("phase_mean", "echo_phase"):
             continue
-        elif col == "label":
+        elif col in ("label", "echo_amplitude_class"):
             agg[col] = _majority_label
+        elif col == "echo_converged":
+            df[col] = df[col].fillna(False)
+            agg[col] = "all"
+        elif col == "echo_period":
+            period = pd.to_numeric(df[col])
+            df[col] = period.where(np.isfinite(period) & (period > 0))
+            agg[col] = "mean"
         elif col in numeric_cols:
             agg[col] = "mean"
 
@@ -90,13 +105,24 @@ def aggregate_to_protein(result):
         else pd.DataFrame(index=df.index.unique())
     )
 
-    if "phase_mean" in df.columns:
-        angles = 2 * np.pi * df["phase_mean"].values / 24.0
-        sin_s = pd.Series(np.sin(angles), index=df.index)
-        cos_s = pd.Series(np.cos(angles), index=df.index)
-        sin_mean = sin_s.groupby(df.index, sort=False).mean()
-        cos_mean = cos_s.groupby(df.index, sort=False).mean()
-        out["phase_mean"] = (np.arctan2(sin_mean, cos_mean) * 24 / (2 * np.pi)) % 24
+    for col in ("phase_mean", "echo_phase"):
+        if col not in df:
+            continue
+        period = mean_period = 24.0
+        if col == "echo_phase" and "echo_period" in df:
+            period = df["echo_period"]
+            mean_period = out["echo_period"]
+
+        phase = pd.to_numeric(df[col]).astype(float)
+        fraction = (phase.where(np.isfinite(phase)) % period) / period
+        angles = 2 * np.pi * fraction
+        sin_mean = np.sin(angles).groupby(df.index, sort=False).mean()
+        cos_mean = np.cos(angles).groupby(df.index, sort=False).mean()
+        angle = np.arctan2(sin_mean, cos_mean)
+        # Avoid wrapping tiny negative angles to a full period at midnight.
+        angle = angle.mask(angle.abs() < 1e-12, 0.0)
+        angle = angle.where(np.hypot(sin_mean, cos_mean) > 1e-12)
+        out[col] = (angle / (2 * np.pi) % 1) * mean_period
 
     return out.reindex(columns=[c for c in result.columns if c in out.columns])
 
@@ -252,7 +278,7 @@ def label_change_table(comparison):
 
 def _majority_label(series):
     """Return the most common label; ties broken alphabetically."""
-    return series.mode().iloc[0]
+    return min(series.mode(), default=None)
 
 
 def _circular_diff(a, b, period=24.0):
