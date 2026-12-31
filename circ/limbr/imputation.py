@@ -48,7 +48,7 @@ class imputable:
             df = source.copy()
         else:
             path = str(source)
-            if path.endswith(".parquet"):
+            if path.lower().endswith(".parquet"):
                 df = pd.read_parquet(path)
             else:
                 df = pd.read_csv(path, sep="\t")
@@ -74,7 +74,7 @@ class imputable:
         # Use positional access — a DataFrame input may carry a non-default index
         # for which label 0 does not exist.
         first_val = self.data[self.data.columns.values[1]].iloc[0]
-        if (first_val[-2] == "T") & (first_val[-1].isdigit()):
+        if isinstance(first_val, str) and len(first_val) >= 2 and first_val[-2] == "T" and first_val[-1].isdigit():
             self.data[self.data.columns.values[1]] = self.data[
                 self.data.columns.values[1]
             ].str.replace(r"T\d+$", "", regex=True)
