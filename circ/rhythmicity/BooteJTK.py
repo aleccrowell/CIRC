@@ -35,6 +35,8 @@ import time
 import os
 import os.path
 
+from circ.io import sidecar_path
+
 from .get_stat_probs import get_stat_probs as gsp_get_stat_probs
 from .get_stat_probs import get_waveform_list as gsp_get_waveform_list
 from .get_stat_probs import make_references as gsp_make_references
@@ -99,6 +101,17 @@ def _process_gene(args):
     return geneID, out_line, d_taugene, d_phgene, gene_order_probs, gene_boots
 
 
+def _available_output_path(outfile):
+    """Choose an unused numbered sibling without altering parent directories."""
+    candidate = outfile
+    index = 1
+    while os.path.lexists(candidate):
+        print(candidate, "already exists, take evasive action!!!")
+        candidate = sidecar_path(outfile, f"_{index}")
+        index += 1
+    return candidate
+
+
 def main(args):
 
     fn = args.filename
@@ -145,7 +158,7 @@ def main(args):
         fn_out_pkl = fn.replace(".txt", endstr) if ".txt" in fn else fn + endstr
 
     ### Name vars file based on pkl out file
-    fn_out_pkl_vars = fn_out_pkl.replace(".pkl", "_vars.pkl")
+    fn_out_pkl_vars = sidecar_path(fn_out_pkl, "_vars")
 
     assert fn.split("/")[-1] != "DEFAULT" or fn_out_pkl.split("/")[-1] != "DEFAULT"
 
@@ -198,22 +211,9 @@ def main(args):
             with open(fn_out_pkl, "rb") as fh:
                 d_data_master, d_order_probs, _ = pickle.load(fh)
 
-    def add_on_out(outfile):
-        add_on = 1
-        while os.path.isfile(outfile):
-            print(outfile, "already exists, take evasive action!!!")
-            if ".txt" in outfile:
-                end = ".txt"
-            elif ".pkl" in outfile:
-                end = ".pkl"
-            origstr = end if add_on == 1 else "_{0}".format(add_on - 1) + end
-            outfile = outfile.replace(origstr, "_{0}".format(add_on)) + end
-            add_on = add_on + 1
-        return outfile
-
-    fn_out = add_on_out(fn_out)
-    fn_out_pkl = add_on_out(fn_out_pkl)
-    fn_out_pkl_vars = add_on_out(fn_out_pkl_vars)
+    fn_out = _available_output_path(fn_out)
+    fn_out_pkl = _available_output_path(fn_out_pkl)
+    fn_out_pkl_vars = _available_output_path(fn_out_pkl_vars)
 
     waveform = "cosine"
 

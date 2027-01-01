@@ -104,7 +104,7 @@ def _seeded_rng(seed, stream):
 
 
 def _cached_null_path(key):
-    # Filename must contain 'boot' so CalcP reads the TauMean column correctly.
+    # Keep the existing cache filename for compatibility.
     return _NULL_CACHE_DIR / f"null_boot_{key}.txt"
 
 
