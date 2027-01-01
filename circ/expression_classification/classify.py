@@ -229,20 +229,16 @@ class Classifier:
 
         return self.rhythm_results
 
-    def run_echo(self, workers: int = 1) -> pd.DataFrame:
+    def run_echo(self, workers: int = 1, *, envelope: str = "legacy") -> pd.DataFrame:
         """Fit the ECHO amplitude-aware circadian model to every gene.
-
-        Fits the model ``x(t) = A·exp(−γt²)·cos(ωt+φ) + y`` per gene and
-        classifies the amplitude change coefficient γ as:
-
-        - ``'damped'``   — γ > 0.03 (amplitude decreases over time)
-        - ``'harmonic'`` — |γ| ≤ 0.03 (constant amplitude)
-        - ``'forced'``   — γ < −0.03 (amplitude increases over time)
 
         Parameters
         ----------
         workers : int
             Parallel processes.  0 = all CPUs.  Default 1.
+        envelope : {"legacy", "exponential"}
+            The default uses normalised squared time. The exponential
+            envelope reports γ per hour and leaves |γ| > 0.15 unclassified.
 
         Returns
         -------
@@ -254,7 +250,7 @@ class Classifier:
         from circ.rhythmicity.echo_fit import EchoFitter
 
         fitter = EchoFitter(self._source, reps=self.reps)
-        self.echo_results = fitter.fit(workers=workers)
+        self.echo_results = fitter.fit(workers=workers, envelope=envelope)
         return self.echo_results
 
     # ------------------------------------------------------------------
@@ -430,12 +426,14 @@ class Classifier:
         emp_p_threshold: float = 0.05,
         echo: bool = False,
         echo_p_threshold: float = 0.05,
+        echo_envelope: str = "legacy",
     ) -> pd.DataFrame:
         """Run PIRS, BooteJTK, optionally ECHO, and classify in a single call.
 
         Parameters mirror those of the individual methods.  Set ``echo=True``
         to also run ECHO amplitude-aware fitting and include an
-        ``echo_amplitude_class`` column in the output.
+        ``echo_amplitude_class`` column in the output. ``echo_envelope``
+        selects the envelope passed to :meth:`run_echo`.
 
         Returns
         -------
@@ -450,7 +448,11 @@ class Classifier:
         )
         self.run_bootjtk(basic=basic)
         if echo:
-            self.run_echo(workers=self.workers)
+            if echo_envelope == "legacy":
+                # Preserve the call signature for existing run_echo overrides.
+                self.run_echo(workers=self.workers)
+            else:
+                self.run_echo(workers=self.workers, envelope=echo_envelope)
         return self.classify(
             pirs_percentile=pirs_percentile,
             slope_pval_threshold=slope_pval_threshold,

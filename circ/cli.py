@@ -85,6 +85,7 @@ def _run_classify(args: argparse.Namespace) -> None:
         tau_threshold=args.tau_threshold,
         emp_p_threshold=args.emp_p_threshold,
         echo=args.echo,
+        echo_envelope=args.echo_envelope,
         echo_p_threshold=args.echo_p_threshold,
     )
     from circ.io import write_expression
@@ -339,6 +340,12 @@ def _add_classify_parser(
         help="Run ECHO amplitude-aware fitting (adds echo_amplitude_class column)",
     )
     p.add_argument(
+        "--echo-envelope",
+        choices=["legacy", "exponential"],
+        default="legacy",
+        help="Envelope for --echo (exponential reports gamma per hour)",
+    )
+    p.add_argument(
         "--echo-p-threshold",
         type=float,
         default=0.05,
@@ -440,6 +447,8 @@ def main() -> None:
     elif args.command == "rank":
         _run_rank(args)
     elif args.command == "classify":
+        if args.echo_envelope == "exponential" and not args.echo:
+            parser.error("--echo-envelope exponential requires --echo")
         _run_classify(args)
     else:
         parser.print_help()

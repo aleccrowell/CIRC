@@ -314,3 +314,108 @@ def test_long_series_with_late_peak_converges():
     res = EchoFitter(df).fit()
     assert res["echo_converged"].all()
     assert res["echo_A"].notna().all()
+
+
+@pytest.mark.parametrize("start, span, step", [(0, 46, 2), (4, 48, 2), (100, 60, 3)])
+def test_exponential_envelope_recovers_hourly_rates(start, span, step):
+    # #156: the same rate should be recovered over different observation windows.
+    t = np.arange(start, start + span + 1, step)
+    rates = np.array([0, 0.06, -0.06, 0.16, -0.16])
+    envelope = np.exp(-rates[:, None] * (t - start) / 2)
+    df = pd.DataFrame(
+        3 + envelope * np.cos(2 * np.pi * (t - 4) / 24),
+        columns=[f"CT{i}_1" for i in t],
+    )
+    out = EchoFitter(df).fit(envelope="exponential")
+    assert list(out.columns) == _ECHO_OUTPUT_COLS
+    assert out["echo_converged"].all()
+    np.testing.assert_allclose(out["echo_gamma"], rates, atol=1e-6)
+    np.testing.assert_allclose(out["echo_A"], 1, atol=1e-5)
+    np.testing.assert_allclose(out["echo_period"], 24, atol=1e-5)
+    np.testing.assert_allclose(out["echo_phase"], 4, atol=1e-4)
+    assert out["echo_amplitude_class"].iloc[:3].tolist() == [
+        "harmonic",
+        "damped",
+        "forced",
+    ]
+    assert out["echo_amplitude_class"].iloc[3:].isna().all()
+
+
+@pytest.mark.parametrize(
+    "span, expected", [(46, ["damped", "forced"]), (48, ["harmonic", "harmonic"])]
+)
+def test_exponential_twofold_change_depends_on_elapsed_hours(span, expected):
+    t = np.arange(0, span + 1, 2)
+    ratios = np.array([0.5, 2.0])
+    df = pd.DataFrame(
+        5 + ratios[:, None] ** (t / span) * np.cos(2 * np.pi * t / 24),
+        columns=[f"ZT{i}" for i in t],
+    )
+    out = EchoFitter(df).fit(envelope="exponential")
+    np.testing.assert_allclose(out["echo_gamma"], -2 * np.log(ratios) / span, atol=1e-6)
+    assert out["echo_amplitude_class"].tolist() == expected
+
+
+def test_exponential_fit_can_start_away_from_24h():
+    # Over 72 h this signal has zero projection on a 24 h sinusoid.
+    t = np.arange(0, 72, 2)
+    df = pd.DataFrame(
+        [5 + np.cos(2 * np.pi * t / 36), np.full(len(t), 5.0)],
+        columns=[f"ZT{i}" for i in t],
+    )
+    out = EchoFitter(df).fit(envelope="exponential")
+    assert out.iloc[0]["echo_period"] == pytest.approx(36, abs=1e-4)
+    assert not out.iloc[1]["echo_converged"]
+    assert pd.isna(out.iloc[1]["echo_amplitude_class"])
+
+
+def test_exponential_constant_amplitude_with_noise():
+    rng = np.random.default_rng(156)
+    times = np.repeat(np.arange(0, 48, 2), 2)
+    peaks = rng.uniform(0, 24, (48, 1))
+    df = pd.DataFrame(
+        5 + np.cos(2 * np.pi * (times - peaks) / 24) + rng.normal(0, 0.3, (48, 48)),
+        columns=[f"ZT{t}_{i % 2 + 1}" for i, t in enumerate(times)],
+    )
+    fitter = EchoFitter(df, reps=2)
+    pd.testing.assert_frame_equal(fitter.fit(), fitter.fit(envelope="legacy"))
+    out = fitter.fit(envelope="exponential")
+    assert (out["echo_amplitude_class"] == "harmonic").mean() > 0.9
+
+
+@pytest.mark.parametrize("envelope", ["legacy", "exponential"])
+def test_nullable_profiles_match_nan_profiles(envelope):
+    df = _make_oscillation_df(0, n_genes=2)
+    df.iloc[0, :4] = np.nan
+    df.iloc[1, :] = np.nan
+    expected = EchoFitter(df).fit(envelope=envelope)
+    actual = EchoFitter(df.astype("Float64")).fit(envelope=envelope)
+    pd.testing.assert_frame_equal(actual, expected)
+
+
+def test_empty_expression_input():
+    df = _make_oscillation_df(0)
+    for empty in (df.iloc[:0], df.iloc[:, :0]):
+        with pytest.raises(ValueError, match="at least one gene and one timepoint"):
+            EchoFitter(empty)
+
+
+def test_exponential_boundaries_and_missing_values():
+    from circ.rhythmicity.echo_fit import _classify_gamma
+
+    assert _classify_gamma(-0.03) == "harmonic"
+    assert _classify_gamma(-0.03, exponential=True) == "forced"
+    assert _classify_gamma(0.03, exponential=True) == "harmonic"
+    assert _classify_gamma(-0.15, exponential=True) == "forced"
+    assert _classify_gamma(0.15, exponential=True) == "damped"
+    df = _make_oscillation_df(0, noise=0, n_genes=2)
+    df.iloc[0, :4] = np.nan
+    df.iloc[1, 8:] = np.nan
+    fitter = EchoFitter(df)
+    with pytest.raises(ValueError, match="envelope"):
+        fitter.fit(envelope="unknown")
+    out = fitter.fit(workers=2, envelope="exponential")
+    assert out["echo_converged"].tolist() == [True, False]
+    assert out.iloc[0]["echo_gamma"] == pytest.approx(0, abs=1e-6)
+    assert pd.isna(out.iloc[1]["echo_amplitude_class"])
+    pd.testing.assert_frame_equal(out, fitter.fit(envelope="exponential"))

@@ -87,18 +87,35 @@ pipeline_main(args)
 
 ### ECHO — `circ.rhythmicity.echo_fit.EchoFitter`
 
-Fits the ECHO amplitude-aware oscillator model per gene:
+The default `envelope="legacy"` fits each gene on normalised time
+u = (t − t_min) / t_span. Its dimensionless γ is bounded by ±0.15.
+The harmonic cutoff of ±0.03 corresponds to about a 3% change over the
+entire window, so even constant amplitudes can change class under noise.
 
-    x(t̂) = A · exp(−γt̂²) · cos(ωt̂ + φ) + y
+    x(u) = A · exp(−γu²) · cos(ωu + φ) + y
 
-where t̂ is time normalised to [0, 1].  The amplitude change coefficient γ
-classifies each oscillation:
+Pass `envelope="exponential"` for the envelope in
+[De los Santos et al., Eq. (2)](https://doi.org/10.1093/bioinformatics/btz617).
+Here t is elapsed time in hours, A is the amplitude at the first timepoint
+and γ is a rate per hour. Phase is reported on the original clock.
 
-| Class | Condition | Interpretation |
+    x(t) = A · exp(−γt/2) · cos(ωt + φ) + y
+
+| Class | Legacy γ | Exponential γ (h⁻¹) |
 |---|---|---|
-| `damped` | γ > 0.03 | Amplitude decreases over the data window |
-| `harmonic` | \|γ\| ≤ 0.03 | Approximately constant amplitude |
-| `forced` | γ < −0.03 | Amplitude increases over the data window |
+| `damped` | γ > 0.03 | 0.03 < γ ≤ 0.15 |
+| `harmonic` | −0.03 ≤ γ ≤ 0.03 | −0.03 < γ ≤ 0.03 |
+| `forced` | γ < −0.03 | −0.15 ≤ γ ≤ −0.03 |
+
+The exponential cutoffs follow [echo.find 4.0.1](https://github.com/cran/echo.find/blob/d6f4a3fb6b096805a0900ec917e54620c2d0e462/R/echo_utils.R#L623-L637).
+More extreme fitted rates are retained with a missing class. A twofold
+change over 48 h has |γ| ≈ 0.0289 h⁻¹ and falls in the harmonic range.
+This class alone does not establish constant amplitude. Both modes use
+unweighted timepoint means and CIRC's existing goodness-of-fit test.
+Record the envelope with saved results before comparing coefficients.
+Both modes skip missing timepoints and need at least five timepoints with
+data per gene. A flat profile has no identifiable rate and fails the
+exponential fit.
 
 ```python
 from circ.rhythmicity.echo_fit import EchoFitter
@@ -106,6 +123,7 @@ from circ.rhythmicity.echo_fit import EchoFitter
 # Accepts a file path (TSV or Parquet) or a DataFrame
 fitter = EchoFitter("normalized.parquet", reps=2)
 result = fitter.fit(workers=4)
+hourly = fitter.fit(workers=4, envelope="exponential")
 ```
 
 `result` is a DataFrame indexed by gene ID with columns:
@@ -113,14 +131,14 @@ result = fitter.fit(workers=4)
 | Column | Description |
 |---|---|
 | `echo_A` | Fitted amplitude |
-| `echo_gamma` | Amplitude change coefficient (normalised time) |
+| `echo_gamma` | Dimensionless (legacy) or per hour (exponential) |
 | `echo_period` | Fitted period (hours) |
 | `echo_phase` | Fitted phase (hours) |
 | `echo_baseline` | Fitted y-intercept |
 | `echo_tau` | Kendall's τ goodness-of-fit |
 | `echo_p` | p-value for τ |
 | `echo_p_bh` | BH-corrected p-value |
-| `echo_amplitude_class` | `'damped'`, `'harmonic'`, or `'forced'` |
+| `echo_amplitude_class` | `'damped'`, `'harmonic'`, `'forced'`, or missing |
 | `echo_converged` | Whether the optimisation converged |
 
 The most convenient way to run ECHO alongside BooteJTK is through

@@ -85,12 +85,15 @@ result = clf.run_all(
 | `phase_mean` | Estimated phase (hours) |
 | `label` | Expression class (see table above) |
 
-Additional ECHO columns (present when `echo=True`):
+To fit the [exponential envelope](../rhythmicity/README.md#echo--circrhythmicityecho_fitechofitter),
+use `clf.run_echo(envelope="exponential")` or
+`clf.run_all(echo=True, echo_envelope="exponential")`. The default keeps
+the legacy normalised-time fit. With `echo=True`, the result includes these columns.
 
 | Column | Description |
 |---|---|
-| `echo_amplitude_class` | `'damped'`, `'harmonic'`, or `'forced'`; `None` if not significant |
-| `echo_gamma` | Amplitude change coefficient |
+| `echo_amplitude_class` | `'damped'`, `'harmonic'`, or `'forced'`. Missing for failed or non-significant fits and exponential rates outside [−0.15, 0.15] |
+| `echo_gamma` | Dimensionless (legacy) or per hour (exponential) |
 | `echo_period` | ECHO-fitted period (hours) |
 | `echo_phase` | ECHO-fitted phase (hours) |
 | `echo_tau` | Kendall's τ goodness-of-fit |
@@ -134,4 +137,5 @@ circ classify -f normalized.parquet -o classified.txt \
 | `--n-permutations` | 1000 | Permutations for `--pvals` / `--slope-pvals` |
 | `--slope-pval-threshold` | 0.05 | Maximum BH-corrected slope p-value for `linear` |
 | `--echo` | off | Run ECHO amplitude-aware fitting |
+| `--echo-envelope` | `legacy` | Select `legacy` or `exponential`. The latter requires `--echo` |
 | `--echo-p-threshold` | 0.05 | BH p-value cutoff for ECHO amplitude classification |

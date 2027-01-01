@@ -349,6 +349,16 @@ class TestClassifierDataFrameAndParquet:
 
 
 class TestRunEcho:
+    def test_exponential_envelope(self):
+        t = np.arange(0, 49, 2)
+        df = pd.DataFrame(
+            [5 + np.exp(-0.06 * t / 2) * np.cos(2 * np.pi * t / 24)],
+            columns=[f"ZT{i}_1" for i in t],
+        )
+        clf = Classifier(df)
+        result = clf.run_echo(envelope="exponential")
+        assert result["echo_gamma"].iloc[0] == pytest.approx(0.06, abs=1e-6)
+
     def test_returns_dataframe(self, simulated_expression_file):
         clf = Classifier(simulated_expression_file, size=10, reps=2)
         result = clf.run_echo()
@@ -439,6 +449,22 @@ class TestClassifyWithEcho:
 
 
 class TestRunAllWithEcho:
+    def test_run_all_accepts_existing_run_echo_override(
+        self, simulated_expression_file
+    ):
+        class ExistingClassifier(Classifier):
+            def run_echo(self, workers=1):
+                return super().run_echo(workers)
+
+        clf = ExistingClassifier(simulated_expression_file, size=10, reps=2)
+        assert "echo_gamma" in clf.run_all(echo=True)
+
+    def test_run_all_forwards_echo_envelope(self, simulated_expression_file):
+        clf = Classifier(simulated_expression_file, size=10, reps=2)
+        expected = clf.run_echo(envelope="exponential")["echo_gamma"]
+        result = clf.run_all(echo=True, echo_envelope="exponential")
+        pd.testing.assert_series_equal(result["echo_gamma"], expected)
+
     def test_run_all_echo_adds_amplitude_class(self, simulated_expression_file):
         clf = Classifier(simulated_expression_file, size=10, reps=2)
         result = clf.run_all(echo=True)

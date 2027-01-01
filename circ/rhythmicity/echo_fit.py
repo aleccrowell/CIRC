@@ -1,21 +1,10 @@
 """ECHO amplitude-aware circadian oscillator fitting.
 
-Re-implements the core ECHO algorithm (De los Santos et al., Bioinformatics 2019)
-in Python.  Each gene's mean expression across replicates per timepoint is fit
-to the model
-
-    x(t) = A · exp(−γt̂²) · cos(ωt̂ + φ) + y
-
-where t̂ = (t − t_min) / t_span is the time normalised to [0, 1].  Using
-normalised time makes the amplitude change coefficient γ dimensionless and
-independent of the sampling interval, allowing the same classification
-thresholds to be applied across experiments with different time spans.
-
-The amplitude change coefficient γ classifies the oscillation as:
-
-    damped   : γ >  0.03  (amplitude decreases over the data window)
-    harmonic : |γ| ≤ 0.03 (approximately constant amplitude)
-    forced   : γ < −0.03  (amplitude increases over the data window)
+Fit a cosine with a changing amplitude to each gene's mean profile.
+The default legacy envelope is A · exp(−γu²) with u in [0, 1].
+The exponential envelope in Eq. (2) of De los Santos et al. is
+A · exp(−γt/2) with t in hours since the first sample. The two
+coefficients have different units and are not interchangeable.
 
 Reported period and phase are always converted back to the original time units
 (e.g. hours).
@@ -42,7 +31,7 @@ from statsmodels.stats.multitest import multipletests
 # Strips a leading ZT/CT prefix only (not occurrences elsewhere in the name).
 _TPOINT_PREFIX_RE = re.compile(r"^(?:ZT|CT)")
 
-# γ classification thresholds (dimensionless; meaningful in normalised time)
+# Dimensionless for legacy fits, per hour for the exponential envelope.
 _GAMMA_DAMPED_THRESHOLD = 0.03
 _GAMMA_FORCED_THRESHOLD = -0.03
 _GAMMA_MAX = 0.15
@@ -80,10 +69,43 @@ def _echo_model(
     return A * np.exp(-gamma * t**2) * np.cos(omega * t + phi) + baseline
 
 
-def _classify_gamma(gamma: float) -> str:
+def _exponential_model(
+    t: np.ndarray, A: float, k: float, omega: float, phi: float, baseline: float
+) -> np.ndarray:
+    """Fit on unit time with k = gamma * t_span / 2."""
+    return A * np.exp(-k * t) * np.cos(omega * t + phi) + baseline
+
+
+def _exponential_start(
+    t: np.ndarray, y: np.ndarray, omega_lo: float, omega_hi: float
+) -> list[float] | None:
+    """Initialise from the best constant-amplitude sinusoid on a coarse grid."""
+    # A single 24 h projection can be orthogonal to the signal. Space starts
+    # about a quarter cycle apart over the window, including the 24 h midpoint.
+    half_steps = min(len(t), int(np.ceil((omega_hi - omega_lo) / np.pi)))
+    best_error = np.inf
+    start = None
+    for omega in np.linspace(omega_lo, omega_hi, 2 * half_steps + 1):
+        angle = omega * t
+        basis = np.column_stack((np.cos(angle), np.sin(angle), np.ones_like(t)))
+        coeffs = np.linalg.lstsq(basis, y, rcond=None)[0]
+        error = float(np.linalg.norm(y - basis @ coeffs))
+        if error < best_error:
+            best_error = error
+            c, s, offset = coeffs
+            start = [np.hypot(c, s), 0.0, omega, np.arctan2(-s, c), offset]
+    return start
+
+
+def _classify_gamma(gamma: float, *, exponential: bool = False) -> str | None:
+    if exponential and abs(gamma) > _GAMMA_MAX:
+        return None
     if gamma > _GAMMA_DAMPED_THRESHOLD:
         return "damped"
-    if gamma < _GAMMA_FORCED_THRESHOLD:
+    # echo.find 4.0.1 assigns the negative cutoff to 'forced'.
+    if gamma < _GAMMA_FORCED_THRESHOLD or (
+        exponential and gamma == _GAMMA_FORCED_THRESHOLD
+    ):
         return "forced"
     return "harmonic"
 
@@ -102,7 +124,7 @@ def _fit_gene(args: tuple) -> tuple:
 
     Parameters
     ----------
-    args : (gene_id, t_norm, y_arr, t_span[, t_min])
+    args : (gene_id, t_norm, y_arr, t_span[, t_min, exponential])
         t_norm : np.ndarray — normalised timepoints in [0, 1]
         y_arr  : np.ndarray — mean expression per timepoint (may contain NaN)
         t_span : float — total time span in original units (e.g. hours)
@@ -118,6 +140,7 @@ def _fit_gene(args: tuple) -> tuple:
     """
     gene_id, t_norm, y_arr, t_span = args[:4]
     t_min = float(args[4]) if len(args) > 4 else 0.0
+    exponential = len(args) > 5 and args[5]
     _nan = (gene_id, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan, False)
 
     mask = ~np.isnan(y_arr)
@@ -128,20 +151,6 @@ def _fit_gene(args: tuple) -> tuple:
     t_fit = t_norm[mask].astype(float)
     y_fit = y_arr[mask].astype(float)
 
-    # Initial parameter guesses
-    y_range = float(np.max(y_fit) - np.min(y_fit))
-    A0 = y_range / 2.0 if y_range > 1e-10 else 1.0
-    baseline0 = float(np.mean(y_fit))
-
-    # omega in normalised-time units (period_hours → normalised period = period_hours/t_span)
-    omega0 = 2.0 * np.pi * t_span / 24.0 if t_span > 0 else 2.0 * np.pi
-    # Phase init: peak of expression → peak of cosine at that t_norm
-    phi0 = float(-t_fit[int(np.argmax(y_fit))] * omega0)
-    # Wrap into (-π, π] so the start lies inside the ±2π phase bounds; for long
-    # series a late peak would otherwise give phi0 ≈ -12 and an infeasible x0.
-    phi0 = float(np.pi - (np.pi - phi0) % (2.0 * np.pi))
-    x0 = [A0, 0.0, omega0, phi0, baseline0]
-
     # Omega bounds derived from period bounds and the actual data span
     omega_lo = 2.0 * np.pi * t_span / _PERIOD_MAX if t_span > 0 else 2.0 * np.pi / 36.0
     omega_hi = 2.0 * np.pi * t_span / _PERIOD_MIN if t_span > 0 else 2.0 * np.pi / 18.0
@@ -149,12 +158,31 @@ def _fit_gene(args: tuple) -> tuple:
     if omega_lo > omega_hi:
         omega_lo, omega_hi = omega_hi, omega_lo
 
-    lb = [-np.inf, -_GAMMA_MAX, omega_lo, -2.0 * np.pi, -np.inf]
-    ub = [np.inf, _GAMMA_MAX, omega_hi, 2.0 * np.pi, np.inf]
+    # In the published model 0.15 is a classification cutoff, not a fit bound.
+    model = _exponential_model if exponential else _echo_model
+    limit = np.inf if exponential else _GAMMA_MAX
+    phase_limit = np.inf if exponential else 2.0 * np.pi
+    lb = [-np.inf, -limit, omega_lo, -phase_limit, -np.inf]
+    ub = [np.inf, limit, omega_hi, phase_limit, np.inf]
 
     try:
+        if exponential:
+            if not np.isfinite(y_fit).all() or np.ptp(y_fit) == 0:
+                return _nan  # No identifiable rate for a flat profile.
+            x0 = _exponential_start(t_fit, y_fit, omega_lo, omega_hi)
+            if x0 is None:
+                return _nan
+        else:
+            y_range = float(np.max(y_fit) - np.min(y_fit))
+            A0 = y_range / 2.0 if y_range > 1e-10 else 1.0
+            baseline0 = float(np.mean(y_fit))
+            omega0 = 2.0 * np.pi * t_span / 24.0 if t_span > 0 else 2.0 * np.pi
+            # Wrap late peaks into the phase bounds for long time series.
+            phi0 = float(-t_fit[int(np.argmax(y_fit))] * omega0)
+            phi0 = float(np.pi - (np.pi - phi0) % (2.0 * np.pi))
+            x0 = [A0, 0.0, omega0, phi0, baseline0]
         popt, _ = curve_fit(
-            _echo_model,
+            model,
             t_fit,
             y_fit,
             p0=x0,
@@ -164,7 +192,15 @@ def _fit_gene(args: tuple) -> tuple:
         )
         A_fit, gamma_fit, omega_fit, phi_fit, baseline_fit = popt
 
-        y_fitted = _echo_model(t_fit, *popt)
+        y_fitted = model(t_fit, *popt)
+        if exponential:
+            if not np.isfinite(y_fitted).all():
+                return _nan
+            gamma_fit = 2.0 * gamma_fit / t_span
+            if A_fit < 0:
+                # The equivalent positive amplitude shifts phase by half a cycle.
+                A_fit = -A_fit
+                phi_fit += np.pi
         tau_stat, p_val = kendalltau(y_fit, y_fitted)
 
         # Convert normalised-time omega and phi back to original time units
@@ -197,14 +233,8 @@ def _fit_gene(args: tuple) -> tuple:
 class EchoFitter:
     """Fit the ECHO amplitude-aware circadian model to expression data.
 
-    Each gene's mean expression across replicates per timepoint is fit to the
-    normalised-time model:
-
-        x(t̂) = A · exp(−γt̂²) · cos(ωt̂ + φ) + y
-
-    where t̂ = (t − t_min) / t_span ∈ [0, 1].  The amplitude change coefficient
-    γ classifies oscillations as damped (γ > 0.03), harmonic (|γ| ≤ 0.03), or
-    forced (γ < −0.03).  Reported period and phase are in original time units.
+    Replicates are averaged at each timepoint. Select the amplitude envelope
+    in :meth:`fit`. Period and phase are in the original time units.
 
     Parameters
     ----------
@@ -220,6 +250,8 @@ class EchoFitter:
         from circ.io import read_expression
 
         self.data = read_expression(source)
+        if self.data.empty:
+            raise ValueError("ECHO requires at least one gene and one timepoint")
         self.reps = reps
         self._t_arr, self._t_span, self._y_means = self._build_mean_profiles()
 
@@ -245,13 +277,17 @@ class EchoFitter:
         t_norm = (t_raw - t_min) / t_span if t_span > 0 else t_raw.copy()
         return t_norm, t_span, means_df
 
-    def fit(self, workers: int = 1) -> pd.DataFrame:
+    def fit(self, workers: int = 1, *, envelope: str = "legacy") -> pd.DataFrame:
         """Fit the ECHO model to every gene and return the results.
 
         Parameters
         ----------
         workers : int
             Parallel processes.  0 = all available CPUs.  Default 1.
+        envelope : {"legacy", "exponential"}
+            Legacy fits exp(−γu²) on unit time with |γ| bounded by 0.15.
+            Exponential fits exp(−γt/2) in elapsed hours. Rates outside
+            [−0.15, 0.15] are retained with a missing amplitude class.
 
         Returns
         -------
@@ -259,25 +295,29 @@ class EchoFitter:
             Indexed by gene ID.  Columns:
 
             ``echo_A``              fitted amplitude
-            ``echo_gamma``          amplitude change coefficient (normalised time)
+            ``echo_gamma``          dimensionless (legacy) or per hour (exponential)
             ``echo_period``         fitted period (original time units, e.g. hours)
             ``echo_phase``          fitted phase (original time units)
             ``echo_baseline``       fitted y-intercept
             ``echo_tau``            Kendall's τ goodness-of-fit
             ``echo_p``              p-value for τ
             ``echo_p_bh``           BH-corrected p-value
-            ``echo_amplitude_class``  'damped', 'harmonic', or 'forced'
+            ``echo_amplitude_class``  'damped', 'harmonic', 'forced', or missing
             ``echo_converged``      bool — whether optimisation converged
         """
+        if envelope not in ("legacy", "exponential"):
+            raise ValueError("envelope must be 'legacy' or 'exponential'")
+        exponential = envelope == "exponential"
         t_arr = self._t_arr
         t_span = self._t_span
         gene_args = [
             (
                 gene_id,
                 t_arr,
-                self._y_means.loc[gene_id].values,
+                self._y_means.loc[gene_id].to_numpy(dtype=float, na_value=np.nan),
                 t_span,
                 getattr(self, "_t_min", 0.0),
+                exponential,
             )
             for gene_id in self._y_means.index
         ]
@@ -323,6 +363,6 @@ class EchoFitter:
         if conv_mask.any():
             result.loc[conv_mask, "echo_amplitude_class"] = result.loc[
                 conv_mask, "echo_gamma"
-            ].apply(_classify_gamma)
+            ].apply(_classify_gamma, exponential=exponential)
 
         return result[_ECHO_OUTPUT_COLS]
