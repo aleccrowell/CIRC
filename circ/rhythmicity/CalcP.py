@@ -8,7 +8,10 @@ Use ./CalcP.py -h to see usage
 Credit for the arbfit code goes to Nablaquabla
 """
 
+from pathlib import Path
+
 import numpy as np
+from circ.io import sidecar_path
 from .mpfit import mpfit
 
 VERSION = "0.9"
@@ -24,6 +27,21 @@ arbFit = arbfit.arbFit
 # import matplotlib.cm as cm
 import pandas as pd
 import statsmodels.stats.multitest as ssm
+
+
+def _check_output_paths(inputs, outputs):
+    # Sidecar names must not overwrite either source or each other, including
+    # existing symlink/hardlink aliases. Ordinary independent reports can be
+    # overwritten on rerun, as before.
+    paths = [Path(p) for p in inputs]
+    for name in outputs:
+        output = Path(name)
+        for other in paths:
+            if output.resolve() == other.resolve() or (
+                output.exists() and other.exists() and output.samefile(other)
+            ):
+                raise ValueError(f"CalcP output {output} aliases {other}")
+        paths.append(output)
 
 
 def main(args):
@@ -42,18 +60,15 @@ def main(args):
     # NUM = ser.shape[1]
     jtk = pd.read_table(fn_jtk, index_col="ID")
 
-    fn_jtk_core = fn_jtk.split("/")[-1] if "/" in fn_jtk else fn_jtk
-    fn_pkl_core = fn_pkl.split("/")[-1] if "/" in fn_pkl else fn_pkl
-    if ".pkl" in fn_pkl:
+    fn_out = sidecar_path(fn_jtk, "_GammaP")
+    fn_report = sidecar_path(fn_jtk, "_GammaFit")
+    _check_output_paths([fn_jtk, fn_pkl], [fn_out, fn_report])
+    if Path(fn_pkl).suffix.lower() == ".pkl":
         params, taus = pickle.load(open(fn_pkl, "rb"))
     else:
-        if "boot" not in fn_pkl_core:
-            taus = pd.read_table(fn_pkl)["Tau"]
-
-            keys, intvalues, yerr, p0, limit = prepare(taus, gamma_fit=gamma_fit)
-        else:
-            taus = pd.read_table(fn_pkl)["TauMean"]
-            keys, intvalues, yerr, p0, limit = prepare(taus, gamma_fit=gamma_fit)
+        null = pd.read_table(fn_pkl)
+        taus = null["TauMean" if "TauMean" in null.columns else "Tau"]
+        keys, intvalues, yerr, p0, limit = prepare(taus, gamma_fit=gamma_fit)
         if fit:
             for _ in range(2):
                 params = GammaFit(keys, intvalues, yerr, p0, limit)
@@ -65,15 +80,12 @@ def main(args):
         warnings.warn(
             f"CalcP gamma fit ({gamma_fit}) disagrees with the null's upper tail "
             f"by up to {fit_report['worst_ratio']:.1f}x; GammaP is unreliable for "
-            f"this null (see {fn_jtk.replace('.txt', '_GammaFit.txt')}).",
+            f"this null (see {fn_report}).",
             UserWarning,
             stacklevel=2,
         )
 
-    if "boot" not in fn_jtk_core:
-        keys = jtk["Tau"]
-    else:
-        keys = jtk["TauMean"]
+    keys = jtk["TauMean" if "TauMean" in jtk.columns else "Tau"]
     # print p0
     keys = list(keys)
     # if 'TauMean' in keys:
@@ -101,7 +113,6 @@ def main(args):
 
     jtk["GammaBH"] = list(ssm.multipletests(ps, method="fdr_bh")[1])
 
-    fn_out = fn_jtk.replace(".txt", "_GammaP.txt")
     jtk.to_csv(fn_out, sep="\t", na_rep=np.nan)
 
     # Record the null fit next to the results.
@@ -118,7 +129,7 @@ def main(args):
             "fit_ok": fit_report["ok"],
         },
         name="value",
-    ).to_csv(fn_jtk.replace(".txt", "_GammaFit.txt"), sep="\t", header=True)
+    ).to_csv(fn_report, sep="\t", header=True)
 
 
 PVALUE_METHODS = ("hybrid", "empirical", "gamma", "legacy-min")
